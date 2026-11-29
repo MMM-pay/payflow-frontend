@@ -19,10 +19,10 @@ import { observeUnknownContractError } from "./contract-compat";
 
 export { mandateStatus };
 
-/** Signs a transaction XDR and returns the signed XDR. Supplied by the wallet. */
+/** Previews the described operation, then signs its transaction XDR after approval. */
 export type SignXdr = (
   xdrString: string,
-  description?: string,
+  description: string,
 ) => Promise<string>;
 
 /**

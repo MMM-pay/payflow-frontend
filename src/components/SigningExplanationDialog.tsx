@@ -22,7 +22,7 @@ export function SigningExplanationDialog({
       title="Review this wallet action?"
       confirmLabel={tr("Continue to wallet")}
     >
-      <p>
+      <p className="wrap-anywhere">
         {tr("This transaction will {0}. Review the details in your wallet before signing.", {
           "0": translateMessage(description),
         })}

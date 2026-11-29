@@ -274,6 +274,7 @@ export function WalletProvider({ children }: { children: ReactNode }) {
   // session the user just ended.
   const sessionGenerationRef = useRef(0);
   const [signingDescription, setSigningDescription] = useState<string | null>(null);
+  const signingAttemptRef = useRef(false);
   const signingDecisionRef = useRef<{
     resolve: () => void;
     reject: (error: Error) => void;
@@ -609,6 +610,7 @@ export function WalletProvider({ children }: { children: ReactNode }) {
       return;
     }
     sessionGenerationRef.current += 1;
+    decideSigning(false);
     const cleared = removeStoredSessionRaw();
     // Drop the SEP-10 session now: the wallet is gone, so the token must not
     // outlive it. The provider is also unbound by the account effect below.
@@ -631,62 +633,76 @@ export function WalletProvider({ children }: { children: ReactNode }) {
     setSignError(null);
     setLocked(false);
     if (!cleared) setError(CLEAR_PREFERENCE_FAILED_ERROR);
-  }, []);
+  }, [decideSigning]);
 
   const signXdr = useCallback<SignXdr>(
     async (xdrString, description): Promise<string> => {
       if (!address) throw new Error("Connect a wallet first.");
-      const kit = await getKit();
+      if (!description?.trim()) throw new Error("A transaction description is required before signing.");
+      if (signingAttemptRef.current) throw new Error("A wallet signing request is already in progress.");
 
-      // Wallet extensions can change networks without changing accounts, so
-      // the network is read from the wallet itself, never from what was seen
-      // at connect time. A network that cannot be read blocks signing.
-      const assertNetwork = async () => {
-        let activeNetwork: string;
-        try {
-          ({ networkPassphrase: activeNetwork } = await kit.getNetwork());
-        } catch {
-          setWalletNetwork(null);
-          throw new Error(NETWORK_UNVERIFIED_ERROR);
+      const generation = sessionGenerationRef.current;
+      const walletId = activeWalletIdRef.current;
+      const assertSession = () => {
+        if (
+          !mountedRef.current ||
+          disconnectAttemptRef.current ||
+          connectionAttemptRef.current ||
+          sessionGenerationRef.current !== generation ||
+          activeWalletIdRef.current !== walletId ||
+          addressRef.current !== address
+        ) {
+          throw new Error(ACCOUNT_CHANGED_ERROR);
         }
-        setWalletNetwork(activeNetwork);
-        if (checkNetworkMismatch(activeNetwork)) throw new Error(NETWORK_MISMATCH_ERROR);
       };
-      await assertNetwork();
 
+      signingAttemptRef.current = true;
       setSigning(true);
       setSignError(null);
       setLocked(false);
       try {
-        // Re-read the address before signing. If the user switched accounts
-        // in the wallet extension popup, the prepared transaction was built
-        // for the previous address. Signing it would fail verification or act
-        // on the wrong account.
-        let currentAddress: string | null = null;
-        try {
-          const res = await kit.getAddress();
-          currentAddress = res.address;
-        } catch (err) {
-          // The wallet could not be read at all (closed, locked or busy), so
-          // surface that the user may need to unlock it.
-          setLocked(true);
-          throw new Error(
-            err instanceof Error ? err.message : "Could not read address from wallet.",
-          );
-        }
+        assertSession();
+        const kit = await getKit();
 
-        if (shouldUpdateAddress(address, currentAddress)) {
-          applyAccountChange(currentAddress!);
-          throw new Error(ACCOUNT_CHANGED_ERROR);
-        }
+        // The extension can change its network or account while the preview is open.
+        const assertNetwork = async () => {
+          let activeNetwork: string;
+          try {
+            ({ networkPassphrase: activeNetwork } = await kit.getNetwork());
+          } catch {
+            assertSession();
+            setWalletNetwork(null);
+            throw new Error(NETWORK_UNVERIFIED_ERROR);
+          }
+          assertSession();
+          setWalletNetwork(activeNetwork);
+          if (checkNetworkMismatch(activeNetwork)) throw new Error(NETWORK_MISMATCH_ERROR);
+        };
+        const assertAddress = async () => {
+          let currentAddress: string | null;
+          try {
+            ({ address: currentAddress } = await kit.getAddress());
+          } catch (err) {
+            assertSession();
+            setLocked(true);
+            throw new Error(
+              err instanceof Error ? err.message : "Could not read address from wallet.",
+            );
+          }
+          assertSession();
+          if (currentAddress !== address) {
+            if (currentAddress) applyAccountChange(currentAddress);
+            throw new Error(ACCOUNT_CHANGED_ERROR);
+          }
+        };
 
-        // Explain what the transaction does before the wallet extension opens,
-        // so the reader can back out without ever handing the XDR to the wallet.
-        if (description) await requestSigningConfirmation(description);
-
-        // The confirmation can stay open for a while; check again right
-        // before the wallet signs.
         await assertNetwork();
+        await assertAddress();
+        await requestSigningConfirmation(description);
+
+        await assertAddress();
+        await assertNetwork();
+        assertSession();
 
         // translateSignatureError always throws: it replaces a cancellation
         // with a friendly message and rethrows anything else. A rejection is
@@ -710,7 +726,8 @@ export function WalletProvider({ children }: { children: ReactNode }) {
       } finally {
         // Every path, including a wallet rejection or an account switch, must
         // clear the pending state or the Subscribe buttons stay disabled.
-        setSigning(false);
+        signingAttemptRef.current = false;
+        if (mountedRef.current) setSigning(false);
       }
     },
     [address, applyAccountChange, requestSigningConfirmation],

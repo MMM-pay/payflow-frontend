@@ -65,13 +65,11 @@ async function openConfirmation(page: Page, cap = "0") {
   return dialog;
 }
 
-async function approveSigningIfShown(page: Page) {
-  const dialog = page.getByRole("dialog");
-  const continueBtn = dialog.getByRole("button", { name: "Continue to wallet" });
-  await continueBtn
-    .waitFor({ state: "visible", timeout: 5000 })
-    .then(() => continueBtn.click())
-    .catch(() => {});
+async function approveSigning(page: Page, rpc: MockRpc) {
+  const dialog = page.getByRole("dialog", { name: "Review this wallet action?" });
+  await expect(dialog).toContainText("start a recurring subscription");
+  expect(hasWrite(rpc)).toBe(false);
+  await dialog.getByRole("button", { name: "Continue to wallet" }).click();
 }
 
 function hasWrite(rpc: MockRpc): boolean {
@@ -87,7 +85,7 @@ test("subscribes end to end with a mocked wallet and chain", async ({ page }) =>
   await expect(dialog.getByText("Subscribe to Coffee subscription?")).toBeVisible();
   await expect(dialog.getByText("2 charges, then the mandate completes.")).toBeVisible();
   await dialog.getByRole("button", { name: "Confirm and sign" }).click();
-  await approveSigningIfShown(page);
+  await approveSigning(page, rpc);
 
   await expect(page.getByText("Subscribed. Transaction")).toBeVisible();
   expect(rpc.lastHash).toMatch(/^[0-9a-f]{64}$/);
@@ -126,7 +124,7 @@ test("reports an on-chain failure after submitting the signed transaction", asyn
 
   const dialog = await openConfirmation(page);
   await dialog.getByRole("button", { name: "Confirm and sign" }).click();
-  await approveSigningIfShown(page);
+  await approveSigning(page, rpc);
 
   await expect(page.getByText("subscribe failed on-chain (FAILED)")).toBeVisible();
   await expect(page.getByText("Subscribed. Transaction")).toHaveCount(0);
@@ -183,5 +181,24 @@ test("cancelling the confirmation asks for no signature and submits nothing", as
 
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(page.getByText("Subscribed. Transaction")).toHaveCount(0);
+  expect(hasWrite(rpc)).toBe(false);
+});
+
+
+test("cancelling the wallet preview after simulation still submits nothing", async ({ page }) => {
+  const rpc = await setup(page);
+  await openSubscribePage(page);
+  await connectWallet(page);
+
+  const confirmation = await openConfirmation(page);
+  await confirmation.getByRole("button", { name: "Confirm and sign" }).click();
+
+  const preview = page.getByRole("dialog", { name: "Review this wallet action?" });
+  await expect(preview).toContainText("start a recurring subscription");
+  await preview.getByRole("button", { name: "Cancel" }).click();
+
+  await expect(preview).toHaveCount(0);
+  expect(rpc.calls.filter((call) => call.kind === "simulate" && call.contractMethod === "subscribe"))
+    .toHaveLength(1);
   expect(hasWrite(rpc)).toBe(false);
 });
