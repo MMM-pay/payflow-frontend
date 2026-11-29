@@ -505,7 +505,7 @@ function MandateDetailsInner() {
         ) : (
           <>
             <div
-              className="overflow-x-auto focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+              className="relative overflow-x-auto focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
               role="region"
               aria-label={tr("Charge history table")}
               tabIndex={0}
