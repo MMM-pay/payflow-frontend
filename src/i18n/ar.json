@@ -30,5 +30,6 @@
   "Connection lost": "انقطع الاتصال",
   "Contract-only mode: this build has no backend configured.": "وضع العقد فقط: لا يوجد خلفية مُعدّة لهذا الإصدار.",
   "Live backend data may be out of date. Contract-backed plans, balances and mandates still work.": "قد تكون بيانات الخلفية المباشرة قديمة. الخطط وأرصدة العقود والتفويضات لا تزال تعمل.",
+  "Could not load subscriptions.": "تعذر تحميل الاشتراكات.",
   "Your device is offline. Contract-backed pages stay available and your changes resume when the connection returns.": "جهازك غير متصل بالإنترنت. تظل الصفحات المرتبطة بالعقد متاحة، وتستأنف التغييرات عند عودة الاتصال."
 }

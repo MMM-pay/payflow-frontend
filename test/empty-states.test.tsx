@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { Empty } from "@/components/ui";
 import SubscribePage from "@/app/subscribe/page";
 import AccountPage from "@/app/account/page";
@@ -223,6 +223,23 @@ describe("AccountPage empty states", () => {
     expect(screen.getByRole("link", { name: "Make a deposit" }).getAttribute("href")).toBe(
       "#amount",
     );
+  });
+
+  it("shows a retryable error instead of claiming there are no subscriptions", async () => {
+    wallet.address = SUBSCRIBER;
+    chainMock.chainMandatesOf.mockRejectedValueOnce(new Error("RPC unavailable"));
+
+    render(<AccountPage />);
+
+    expect(await screen.findByText("Could not load subscriptions.")).toBeTruthy();
+    expect(screen.queryByText("No subscriptions yet")).toBeNull();
+    expect(screen.queryByRole("link", { name: "Browse plans" })).toBeNull();
+
+    const retry = await screen.findByRole("button", { name: "Retry" }, { timeout: 3500 });
+    await waitFor(() => expect((retry as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(retry);
+    expect(await screen.findByText("No subscriptions yet", {}, { timeout: 3500 })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Browse plans" }).getAttribute("href")).toBe("/subscribe");
   });
 
   it("points a subscriber with no mandates at the plans page", async () => {

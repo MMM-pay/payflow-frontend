@@ -279,6 +279,7 @@ function AccountInner() {
 
   const [balance, setBalance] = useState<bigint | null>(null);
   const [mandates, setMandates] = useState<ApiMandate[] | null>(null);
+  const [mandatesUnavailable, setMandatesUnavailable] = useState(false);
   const [history, setHistory] = useState<ApiVaultEvent[] | null>(null);
   const [payments, setPayments] = useState<PaymentsState>({ status: "loading" });
   // Bumped by the history panel's Retry button to re-run the charges fetch.
@@ -413,6 +414,7 @@ function AccountInner() {
     if (res.status === "fulfilled" && res.value) {
       res.value.mandates.forEach((mandate) => observeContractRecord("mandate", mandate));
       setMandates(res.value.mandates);
+      setMandatesUnavailable(false);
       setMandatesFromApi(true);
     } else {
       // No indexer: read the subscriber's mandates from the contract.
@@ -420,9 +422,11 @@ function AccountInner() {
         const fromChain = await chainMandatesOf(source, who);
         if (addressRef.current !== who) return;
         setMandates(fromChain);
+        setMandatesUnavailable(false);
       } catch {
         if (addressRef.current !== who) return;
-        setMandates([]);
+        setMandates(null);
+        setMandatesUnavailable(true);
       }
       setMandatesFromApi(false);
     }
@@ -507,6 +511,7 @@ function AccountInner() {
     startTransition(() => {
       setBalance(null);
       setMandates(null);
+      setMandatesUnavailable(false);
       setHistory(null);
       setPayments({ status: "loading" });
       setIndexerAvailable(false);
@@ -1672,7 +1677,14 @@ function AccountInner() {
         {!mandatesFromApi && mandates !== null && (
           <Notice tone="info">{tr("Payment history — and this CSV export — come from the payflow indexer, which is not reachable here, so the export is unavailable in contract-only mode. The chain records how many charges each mandate has taken, but not their amounts or transaction hashes. Set NEXT_PUBLIC_API_URL and rebuild to enable it; everything else on this page still works without a backend.")}</Notice>
         )}
-        {mandates === null ? (
+        {mandatesUnavailable ? (
+          <div className="space-y-3">
+            <Notice tone="error">{tr("Could not load subscriptions.")}</Notice>
+            <button type="button" className="btn-ghost" disabled={refreshing} onClick={() => void load()}>
+              {refreshing ? tr("Loading subscriptions") : tr("Retry")}
+            </button>
+          </div>
+        ) : mandates === null ? (
           <SkeletonRows rows={2} label={tr("Loading subscriptions")} />
         ) : mandates.length === 0 ? (
           <Empty
