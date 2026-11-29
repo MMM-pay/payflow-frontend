@@ -117,7 +117,7 @@ describe("Mandate details page (/mandates/?id=N) (#10)", () => {
           subscriber: "GSUBSCRIBER1234567890",
           merchant: "GMERCHANT9876543210",
           plan_id: 42,
-          amount: "10000000",
+          amount: "20000000",
           fee: "100000",
           charges_made: 1,
           ledger: 12345,
@@ -147,6 +147,29 @@ describe("Mandate details page (/mandates/?id=N) (#10)", () => {
     // Subscriber action visible
     expect(screen.getByRole("button", { name: /Pause subscription/i })).toBeTruthy();
     expect(screen.getByRole("button", { name: /Cancel subscription/i })).toBeTruthy();
+
+    // Monetary columns are right-aligned and monospace; non-monetary columns are not.
+    const monetaryCell = (text: string): HTMLElement => {
+      // Amounts render through <Money>, which splits number and symbol into
+      // separate spans but carries the whole amount in its accessible name.
+      for (const el of screen.getAllByLabelText(text)) {
+        const cell = el.closest("td");
+        if (cell && cell.className.includes("font-mono")) return cell as HTMLElement;
+      }
+      throw new Error(`No monospaced cell for ${text}`);
+    };
+    const amountCell = monetaryCell("2 XLM");
+    const feeCell = monetaryCell("0.01 XLM");
+    expect(amountCell.className).toContain("text-right");
+    expect(amountCell.className).toContain("font-mono");
+    expect(amountCell.className).toContain("tabular-nums");
+    expect(feeCell.className).toContain("text-right");
+    expect(feeCell.className).toContain("font-mono");
+    expect(feeCell.className).toContain("tabular-nums");
+    expect(screen.getByText("Amount").closest("th")?.className).toContain("text-right");
+    expect(screen.getByText("Fee").closest("th")?.className).toContain("text-right");
+    const ledgerCell = screen.getByText("#12345").closest("td");
+    expect(ledgerCell?.className).not.toContain("font-mono");
   });
 
   it("pages API-backed charge history with a zero-based offset", async () => {
@@ -246,6 +269,19 @@ describe("Mandate details page (/mandates/?id=N) (#10)", () => {
       );
     });
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  it("shows an error notice when both the indexer and the contract read fail", async () => {
+    apiMock.mandate.mockRejectedValue(new Error("indexer down"));
+    chainMock.chainMandate.mockRejectedValue(new Error("RPC unavailable"));
+
+    render(<MandatesPage />);
+
+    expect(await screen.findByText("RPC unavailable")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Retry" })).toBeTruthy();
+    // No fabricated mandate details behind the error.
+    expect(screen.queryByText("Mandate #1")).toBeNull();
+    expect(screen.queryByRole("button", { name: /Cancel subscription/i })).toBeNull();
   });
 
   it("keeps the dialog open with the error on a failed cancel, and lets a retry succeed", async () => {

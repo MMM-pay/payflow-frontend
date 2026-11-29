@@ -9,18 +9,18 @@ import { chainProtocolStats } from "@/lib/chain";
 import { config } from "@/lib/config";
 import { useNetwork } from "@/lib/network";
 import { AddressLink, Panel, Stat, TxLink } from "@/components/ui";
+import { Money } from "@/components/Money";
 import { SubscriberGuide } from "@/components/SubscriberGuide";
-import{ shortAddress } from "@/lib/format";
-import { metaFor, useTokenMetas } from "@/lib/token";
+import { shortAddress, XLM, type TokenMeta } from "@/lib/format";
+import { loadTokenMeta } from "@/lib/token";
 
 export default function HomePage() {
   const { t: tr, formatAmount, formatDate } = useI18n();
   const [stats, setStats] = useState<ProtocolStats | null>(null);
   const [contractPlanCount, setContractPlanCount] = useState<number | null>(null);
   const [recentCharges, setRecentCharges] = useState<RecentCharge[] | null>(null);
+  const [tokenMeta, setTokenMeta] = useState<TokenMeta>(XLM);
   const [loaded, setLoaded] = useState(false);
-  const metas = useTokenMetas([config.contracts.token]);
-  const tokenMeta = metaFor(metas, config.contracts.token);
   const { network } = useNetwork();
 
   useEffect(() => {
@@ -44,6 +44,18 @@ export default function HomePage() {
     void load();
   }, []);
 
+  useEffect(() => {
+    if (!recentCharges?.length) return;
+
+    let active = true;
+    void loadTokenMeta(config.contracts.token).then((meta) => {
+      if (active) setTokenMeta(meta);
+    });
+    return () => {
+      active = false;
+    };
+  }, [recentCharges]);
+
   return (
     <div className="space-y-10">
       <section className="space-y-4">
@@ -62,12 +74,12 @@ export default function HomePage() {
         <Stat
           label={tr("Plans")}
           value={loaded ? (stats?.plans ?? contractPlanCount ?? "—") : "…"}
-          hint={!stats && contractPlanCount !== null ?tr("from contract") : undefined}
+          {...(!stats && contractPlanCount !== null ? { hint: tr("from contract") } : {})}
         />
         <Stat
           label={tr("Mandates")}
           value={loaded ? (stats?.mandates ?? "—") : "…"}
-          hint={!stats ?tr("needs indexer") : undefined}
+          {...(!stats ? { hint: tr("needs indexer") } : {})}
         />
         <Stat
           label={tr("Active")}
@@ -101,7 +113,7 @@ export default function HomePage() {
                 </div>
                 <div className="flex flex-wrap items-center gap-3 text-sm text-muted">
                   <span className="tabular-nums font-medium text-fg">
-                    {formatAmount(charge.amount, tokenMeta)}
+                    <Money amount={charge.amount} meta={tokenMeta} />
                   </span>
                   <time dateTime={new Date(charge.timestamp * 1000).toISOString()}>
                     {formatDate(charge.timestamp)}
