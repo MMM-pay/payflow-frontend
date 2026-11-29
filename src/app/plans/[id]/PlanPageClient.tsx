@@ -279,16 +279,22 @@ export function PlanPageClient({ planId }: PlanPageClientProps) {
           </Empty>
         ) : (
           <>
-            <div className="overflow-x-auto">
+            <div
+              className="overflow-x-auto focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+              role="region"
+              aria-label={tr("Charge history table")}
+              tabIndex={0}
+            >
             <table className="w-full text-sm">
+              <caption className="sr-only">{tr("Recent charges")}</caption>
               <thead>
                 <tr>
-                  <th className="text-muted text-start">{tr("Mandate")}</th>
-                  <th className="text-muted text-start">{tr("Subscriber")}</th>
-                  <th className="text-muted text-right text-end">{tr("Amount")}</th>
-                  <th className="text-muted text-right text-end">{tr("Fee")}</th>
-                  <th className="text-muted text-right text-end">{tr("Net")}</th>
-                  <th className="text-muted text-start">{tr("Tx hash")}</th>
+                  <th scope="col" className="text-muted text-start">{tr("Mandate")}</th>
+                  <th scope="col" className="text-muted text-start">{tr("Subscriber")}</th>
+                  <th scope="col" className="text-muted text-right text-end">{tr("Amount")}</th>
+                  <th scope="col" className="text-muted text-right text-end">{tr("Fee")}</th>
+                  <th scope="col" className="text-muted text-right text-end">{tr("Net")}</th>
+                  <th scope="col" className="text-muted text-start">{tr("Tx hash")}</th>
                 </tr>
               </thead>
               <tbody>

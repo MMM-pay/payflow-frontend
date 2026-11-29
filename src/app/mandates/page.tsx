@@ -514,11 +514,11 @@ function MandateDetailsInner() {
               <caption className="sr-only">{tr("Charges settled under this mandate, newest first.")}</caption>
               <thead className="border-b border-edge text-xs uppercase text-muted">
                 <tr>
-                  <th className="py-2 pe-4">{tr("Ledger")}</th>
-                  <th className="py-2 px-4">{tr("Charge #")}</th>
-                  <th className="py-2 px-4 text-right">{tr("Amount")}</th>
-                  <th className="py-2 px-4 text-right">{tr("Fee")}</th>
-                  <th className="py-2 ps-4">{tr("Transaction")}</th>
+                  <th scope="col" className="py-2 pe-4">{tr("Ledger")}</th>
+                  <th scope="col" className="py-2 px-4">{tr("Charge #")}</th>
+                  <th scope="col" className="py-2 px-4 text-right">{tr("Amount")}</th>
+                  <th scope="col" className="py-2 px-4 text-right">{tr("Fee")}</th>
+                  <th scope="col" className="py-2 ps-4">{tr("Transaction")}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-edge">

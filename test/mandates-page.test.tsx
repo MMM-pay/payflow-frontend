@@ -170,6 +170,17 @@ describe("Mandate details page (/mandates/?id=N) (#10)", () => {
     expect(screen.getByText("Fee").closest("th")?.className).toContain("text-right");
     const ledgerCell = screen.getByText("#12345").closest("td");
     expect(ledgerCell?.className).not.toContain("font-mono");
+
+    const table = screen.getByRole("table", { name: "Charges settled under this mandate, newest first." });
+    const headers = Array.from(table.querySelectorAll("thead th"));
+    expect(headers.map((header) => header.textContent)).toEqual([
+      "Ledger", "Charge #", "Amount", "Fee", "Transaction",
+    ]);
+    expect(headers.every((header) => header.getAttribute("scope") === "col")).toBe(true);
+    const region = screen.getByRole("region", { name: "Charge history table" });
+    expect(region.tabIndex).toBe(0);
+    region.focus();
+    expect(document.activeElement).toBe(region);
   });
 
   it("pages API-backed charge history with a zero-based offset", async () => {
