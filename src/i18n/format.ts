@@ -134,11 +134,14 @@ export function formatCurrencyValue(
 
 export function formatDate(seconds: number, locale: Locale): string {
   if (!seconds) return "—";
-  return new Intl.DateTimeFormat(localeTag(locale), { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }).format(new Date(seconds * 1000));
+  return dateTimeFormatterFor(locale, { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }).format(new Date(seconds * 1000));
+}
+export function formatBucketDate(seconds: number, locale: Locale): string {
+  return dateTimeFormatterFor(locale, { day: "numeric", month: "short", timeZone: "UTC" }).format(new Date(seconds * 1000));
 }
 export function formatExactTime(seconds: number, locale: Locale): string {
   if (!seconds) return "—";
-  return new Intl.DateTimeFormat(localeTag(locale), { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" }).format(new Date(seconds * 1000)) + " UTC";
+  return dateTimeFormatterFor(locale, { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" }).format(new Date(seconds * 1000)) + " UTC";
 }
 /**
  * Picks the largest unit that reads naturally: "in 3 days", but "in 3 weeks",
@@ -227,7 +230,15 @@ export function formatPeriod(seconds: number, locale: Locale): string {
     : `every ${seconds}s`;
 }
 export function formatFeeBps(bps: number, locale: Locale): string {
-  return new Intl.NumberFormat(localeTag(locale), { style: "percent", maximumFractionDigits: 2 }).format(Number.isFinite(bps) && bps > 0 ? bps / 10_000 : 0);
+  return numberFormatterFor(locale, { style: "percent", maximumFractionDigits: 2 }).format(Number.isFinite(bps) && bps > 0 ? bps / 10_000 : 0);
+}
+
+export function formatUnit(
+  value: number,
+  unit: Intl.NumberFormatOptions["unit"],
+  locale: Locale,
+): string {
+  return numberFormatterFor(locale, { style: "unit", unit, unitDisplay: "long" }).format(value);
 }
 
 /** Localize the exact decimal output of the existing bigint oracle estimator. */

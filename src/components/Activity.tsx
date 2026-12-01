@@ -16,6 +16,8 @@ import { useWallet } from "@/lib/wallet";
 import { Empty, Notice, Panel, SkeletonRows } from "@/components/ui";
 import { Money } from "@/components/Money";
 
+const ActivityVirtualList = lazy(() => import("@/components/ActivityVirtualList"));
+
 const SEEN_PREFIX = "payflow.activity.seen.";
 
 export interface ActivityItem extends ApiTimelineEvent {
@@ -124,6 +126,46 @@ function eventDescription(
     case "subscribed":
       return tr("Mandate subscribed");
   }
+}
+
+function ActivityRow({
+  item,
+  isNew,
+  virtualized = false,
+}: {
+  item: ActivityItem;
+  isNew: boolean;
+  virtualized?: boolean;
+}) {
+  const Row = virtualized ? "div" : "li";
+  const contentClass = virtualized ? "truncate" : "break-words";
+  const description = eventDescription(item);
+  return (
+    <Row
+      className={
+        virtualized
+          ? "mb-3 flex h-[88px] min-w-0 items-center justify-between gap-3 overflow-hidden rounded-lg border border-edge p-3"
+          : "flex min-w-0 items-start justify-between gap-3 rounded-lg border border-edge p-3"
+      }
+    >
+      <div className="min-w-0">
+        <p
+          className={`${contentClass} text-sm font-medium`}
+          title={virtualized ? description : undefined}
+        >
+          {description}
+        </p>
+        <p className={`mt-1 ${contentClass} text-xs text-muted`}>
+          {labelFor(item.type)} | mandate #{item.mandate_id} | ledger {item.ledger}
+        </p>
+      </div>
+      {isNew ? (
+        <span className="shrink-0 rounded-full bg-accent/15 px-2 py-0.5 text-xs text-accent">
+          New
+        </span>
+      ) : null}
+    </Row>
+  );
 }
 
 async function loadActivity(address: string): Promise<ActivityLoad | null> {
@@ -252,6 +294,14 @@ export function Activity() {
     setSeen(next);
     writeSeen(address, next);
   };
+
+  const keyExtractor = useCallback((item: ActivityItem) => item.identity, []);
+  const renderItem = useCallback(
+    (item: ActivityItem) => (
+      <ActivityRow item={item} isNew={!visibleSeen.has(item.identity)} virtualized />
+    ),
+    [visibleSeen],
+  );
 
   if (!api.isConfigured() || !address) return null;
 
