@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, renderHook } from "@testing-library/react";
+import { act, cleanup, fireEvent, renderHook, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { StellarWalletsKit } from "@creit.tech/stellar-wallets-kit";
 import { WalletProvider, setKitPromiseForTesting, useWallet } from "@/lib/wallet";
@@ -29,7 +29,9 @@ describe("wallet-independent connection and signing delegation", () => {
     await act(async () => result.current.connect());
     expect(kit.setWallet).toHaveBeenCalledWith(walletId);
     expect(result.current.address).toBe(address);
-    await expect(result.current.signXdr("UNSIGNED_TEST_XDR")).resolves.toBe("SIGNED_TEST_XDR");
+    const signing = result.current.signXdr("UNSIGNED_TEST_XDR", "deposit tokens into a vault");
+    fireEvent.click(await screen.findByRole("button", { name: "Continue to wallet" }, { timeout: 3500 }));
+    await expect(signing).resolves.toBe("SIGNED_TEST_XDR");
     expect(kit.signTransaction).toHaveBeenCalledWith("UNSIGNED_TEST_XDR", {
       address, networkPassphrase,
     });

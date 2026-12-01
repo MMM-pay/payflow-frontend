@@ -1,4 +1,5 @@
 {
+  "add a trustline for {0} issued by {1}": "ajouter une ligne de confiance pour {0}, émis par {1}",
   " (maximum)": " (maximum)",
   " ({0} failed)": " ({0} en échec)",
   " Plan count is loaded directly from contract state.": " Le nombre d’offres provient directement du contrat.",

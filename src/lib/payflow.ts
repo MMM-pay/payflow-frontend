@@ -771,7 +771,10 @@ export async function addTrustline(
 
   let signedXdr: string;
   try {
-    signedXdr = await sign(tx.toXDR());
+    signedXdr = await sign(
+      tx.toXDR(),
+      `add a trustline for ${assetCode} issued by ${assetIssuer}`,
+    );
   } catch (err) {
     translateSignatureError(err);
     throw err;

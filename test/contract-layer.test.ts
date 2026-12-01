@@ -2,6 +2,7 @@ import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 import * as stellarSdk from "@stellar/stellar-sdk";
 import type { rpc } from "@stellar/stellar-sdk";
 import {
+  addTrustline,
   checkTrustline,
   clearPlanCache,
   isNetworkError,
@@ -41,7 +42,7 @@ vi.mock("@stellar/stellar-sdk", async (importOriginal) => {
       vi.fn().mockImplementation(function () { return {
         addOperation: vi.fn().mockReturnThis(),
         setTimeout: vi.fn().mockReturnThis(),
-        build: vi.fn().mockReturnValue({}),
+        build: vi.fn().mockReturnValue({ toXDR: () => "trustline-xdr" }),
       }; }),
       { fromXDR: vi.fn().mockReturnValue({}) },
     ),
@@ -183,6 +184,22 @@ describe("checkTrustline", () => {
   it("returns false when the request itself fails", async () => {
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("offline")));
     expect(await checkTrustline(SOURCE, "USDC")).toBe(false);
+  });
+});
+
+describe("addTrustline", () => {
+  it("describes the exact asset and never submits after preview cancellation", async () => {
+    const sign = vi.fn().mockRejectedValue(new Error("User rejected the signature request"));
+
+    await expect(addTrustline(SOURCE, sign, "USDC", SOURCE)).rejects.toThrow();
+    expect(sign).toHaveBeenCalledExactlyOnceWith(
+      "trustline-xdr", `add a trustline for USDC issued by ${SOURCE}`,
+    );
+    expect(mockServer.sendTransaction).not.toHaveBeenCalled();
+
+    sign.mockResolvedValue("signed-xdr");
+    await expect(addTrustline(SOURCE, sign, "USDC", SOURCE)).resolves.toBe("hash");
+    expect(mockServer.sendTransaction).toHaveBeenCalledOnce();
   });
 });
 

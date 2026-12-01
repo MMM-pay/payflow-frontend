@@ -1,4 +1,5 @@
 {
+  "add a trustline for {0} issued by {1}": "add a trustline for {0} issued by {1}",
   " (maximum)": " (maximum)",
   " ({0} failed)": " ({0} failed)",
   " Plan count is loaded directly from contract state.": " Plan count is loaded directly from contract state.",

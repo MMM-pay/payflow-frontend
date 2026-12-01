@@ -200,7 +200,7 @@ describe("WalletProvider and account change detection", () => {
         <button
           type="button"
           data-testid="sign-btn"
-          onClick={() => void signXdr("AAAA").catch(() => {})}
+          onClick={() => void signXdr("AAAA", "review the test transaction").catch(() => {})}
         >
           Sign
         </button>
@@ -325,7 +325,7 @@ describe("WalletProvider and account change detection", () => {
     mockKit.getAddress.mockResolvedValue({ address: ADDRESS_A });
     mockKit.signTransaction.mockResolvedValue({ signedTxXdr: "SIGNED_XDR" });
 
-    let capturedSignXdr!: (xdr: string) => Promise<string>;
+    let capturedSignXdr!: (xdr: string, description: string) => Promise<string>;
 
     function SignConsumer() {
       const { signXdr, address, reconnect } = useWallet();
@@ -350,14 +350,15 @@ describe("WalletProvider and account change detection", () => {
     expect(await screen.findByText(ADDRESS_A)).toBeTruthy();
 
     // Successful sign when address hasn't changed
-    const res = await capturedSignXdr("UNISGNED_XDR");
-    expect(res).toBe("SIGNED_XDR");
+    const signing = capturedSignXdr("UNSIGNED_XDR", "review the test transaction");
+    fireEvent.click(await screen.findByRole("button", { name: "Continue to wallet" }, { timeout: 3500 }));
+    await expect(signing).resolves.toBe("SIGNED_XDR");
 
     // User switched account to ADDRESS_B right before next signature
     mockKit.getAddress.mockResolvedValue({ address: ADDRESS_B });
 
     // Attempting to sign now should reject and update UI
-    await expect(capturedSignXdr("UNSIGNED_XDR_2")).rejects.toThrow(
+    await expect(capturedSignXdr("UNSIGNED_XDR_2", "review the test transaction")).rejects.toThrow(
       ACCOUNT_CHANGED_ERROR,
     );
 
@@ -380,7 +381,7 @@ describe("WalletProvider and account change detection", () => {
     mockKit.getAddress.mockResolvedValue({ address: ADDRESS_A });
     mockKit.signTransaction.mockRejectedValue(rejection);
 
-    let capturedSignXdr!: (xdr: string) => Promise<string>;
+    let capturedSignXdr!: (xdr: string, description: string) => Promise<string>;
 
     function SignConsumer() {
       const { signXdr, address, reconnect } = useWallet();
@@ -403,9 +404,12 @@ describe("WalletProvider and account change detection", () => {
 
     fireEvent.click(await screen.findByTestId("reconnect-sign"));
     expect(await screen.findByText(ADDRESS_A)).toBeTruthy();
-    await expect(capturedSignXdr("UNSIGNED_XDR")).rejects.toThrow(
+    const signing = capturedSignXdr("UNSIGNED_XDR", "review the test transaction");
+    const signingRejected = expect(signing).rejects.toThrow(
       SIGNATURE_CANCELLED_MESSAGE,
     );
+    fireEvent.click(await screen.findByRole("button", { name: "Continue to wallet" }, { timeout: 3500 }));
+    await signingRejected;
   });
 
   it("keeps a wallet error that is not a cancellation", async () => {
@@ -418,7 +422,7 @@ describe("WalletProvider and account change detection", () => {
       new Error("The wallet encountered an internal error. Please try again."),
     );
 
-    let capturedSignXdr!: (xdr: string) => Promise<string>;
+    let capturedSignXdr!: (xdr: string, description: string) => Promise<string>;
 
     function SignConsumer() {
       const { signXdr, address, reconnect } = useWallet();
@@ -441,9 +445,12 @@ describe("WalletProvider and account change detection", () => {
 
     fireEvent.click(await screen.findByTestId("reconnect-sign"));
     expect(await screen.findByText(ADDRESS_A)).toBeTruthy();
-    await expect(capturedSignXdr("UNSIGNED_XDR")).rejects.toThrow(
+    const signing = capturedSignXdr("UNSIGNED_XDR", "review the test transaction");
+    const signingRejected = expect(signing).rejects.toThrow(
       "The wallet encountered an internal error. Please try again.",
     );
+    fireEvent.click(await screen.findByRole("button", { name: "Continue to wallet" }, { timeout: 3500 }));
+    await signingRejected;
   });
 
   it("updates WalletButton UI when mocked account switch occurs", async () => {
@@ -743,7 +750,7 @@ describe("WalletProvider connection and signing lifecycle", () => {
     expect(result.current.address).toBe(ADDRESS_A);
     expect(result.current.walletNetwork).toBe(PUBLIC_PASSPHRASE);
     expect(kit.openModal).not.toHaveBeenCalled();
-    await expect(result.current.signXdr("UNSIGNED")).rejects.toThrow("correct network");
+    await expect(result.current.signXdr("UNSIGNED", "review the test transaction")).rejects.toThrow("correct network");
     expect(kit.signTransaction).not.toHaveBeenCalled();
   });
 
@@ -754,7 +761,7 @@ describe("WalletProvider connection and signing lifecycle", () => {
     const { result } = mountWallet();
     await act(async () => result.current.connect());
 
-    await expect(result.current.signXdr("UNSIGNED")).rejects.toThrow("correct network");
+    await expect(result.current.signXdr("UNSIGNED", "review the test transaction")).rejects.toThrow("correct network");
     await waitFor(() => expect(result.current.networkMismatch).toBe(true));
     expect(kit.signTransaction).not.toHaveBeenCalled();
   });
@@ -768,7 +775,7 @@ describe("WalletProvider connection and signing lifecycle", () => {
       signing = result.current.signXdr("UNSIGNED", "deposit tokens into a vault");
     });
 
-    const dialog = await screen.findByRole("dialog", { name: "Review this wallet action?" });
+    const dialog = await screen.findByRole("dialog", { name: "Review this wallet action?" }, { timeout: 3500 });
     expect(dialog.textContent).toContain(
       "This transaction will deposit tokens into a vault.",
     );
@@ -787,16 +794,54 @@ describe("WalletProvider connection and signing lifecycle", () => {
     act(() => {
       signing = result.current.signXdr("UNSIGNED", "deposit tokens into a vault");
     });
-    await screen.findByRole("dialog", { name: "Review this wallet action?" });
+    await screen.findByRole("dialog", { name: "Review this wallet action?" }, { timeout: 3500 });
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
 
     await expect(signing).rejects.toThrow(SIGNATURE_CANCELLED_MESSAGE);
     expect(kit.signTransaction).not.toHaveBeenCalled();
   });
 
+  it("rejects a missing preview and allows another request after cancelling", async () => {
+    const { result } = mountWallet();
+    await act(async () => result.current.connect());
+
+    await expect(result.current.signXdr("FIRST", "")).rejects.toThrow("description is required");
+    expect(kit.signTransaction).not.toHaveBeenCalled();
+
+    const first = result.current.signXdr("FIRST", "add a trustline for USDC");
+    const rejected = expect(first).rejects.toThrow(SIGNATURE_CANCELLED_MESSAGE);
+    await screen.findByRole("dialog", { name: "Review this wallet action?" }, { timeout: 3500 });
+    await expect(result.current.signXdr("SECOND", "deposit tokens into a vault")).rejects.toThrow(
+      "already in progress",
+    );
+    expect(result.current.signing).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await rejected;
+
+    const next = result.current.signXdr("SECOND", "deposit tokens into a vault");
+    fireEvent.click(await screen.findByRole("button", { name: "Continue to wallet" }, { timeout: 3500 }));
+    await expect(next).resolves.toBe("SIGNED_XDR");
+    expect(kit.signTransaction).toHaveBeenCalledExactlyOnceWith("SECOND", {
+      address: ADDRESS_A, networkPassphrase: TESTNET_PASSPHRASE,
+    });
+  });
+
+  it("does not sign if the wallet account changes while the preview is open", async () => {
+    const { result } = mountWallet();
+    await act(async () => result.current.connect());
+
+    const signing = result.current.signXdr("UNSIGNED", "deposit tokens into a vault");
+    const rejection = expect(signing).rejects.toThrow(ACCOUNT_CHANGED_ERROR);
+    const confirm = await screen.findByRole("button", { name: "Continue to wallet" }, { timeout: 3500 });
+    kit.getAddress.mockResolvedValue({ address: ADDRESS_B });
+    fireEvent.click(confirm);
+    await rejection;
+    expect(kit.signTransaction).not.toHaveBeenCalled();
+  });
+
   it("rejects signing while disconnected before accessing the wallet", async () => {
     const { result } = mountWallet();
-    await expect(result.current.signXdr("UNSIGNED")).rejects.toThrow("Connect a wallet first");
+    await expect(result.current.signXdr("UNSIGNED", "review the test transaction")).rejects.toThrow("Connect a wallet first");
     expect(kit.getAddress).not.toHaveBeenCalled();
     expect(kit.signTransaction).not.toHaveBeenCalled();
   });
@@ -804,7 +849,9 @@ describe("WalletProvider connection and signing lifecycle", () => {
   it("passes the configured network and active public address when signing", async () => {
     const { result } = mountWallet();
     await act(async () => result.current.connect());
-    await expect(result.current.signXdr("UNSIGNED")).resolves.toBe("SIGNED_XDR");
+    const signing = result.current.signXdr("UNSIGNED", "review the test transaction");
+    fireEvent.click(await screen.findByRole("button", { name: "Continue to wallet" }, { timeout: 3500 }));
+    await expect(signing).resolves.toBe("SIGNED_XDR");
     expect(kit.signTransaction).toHaveBeenCalledWith("UNSIGNED", {
       networkPassphrase: TESTNET_PASSPHRASE,
       address: ADDRESS_A,
@@ -815,7 +862,7 @@ describe("WalletProvider connection and signing lifecycle", () => {
     const { result } = mountWallet();
     await act(async () => result.current.connect());
     kit.getAddress.mockRejectedValueOnce(new Error("Extension disconnected"));
-    await expect(result.current.signXdr("UNSIGNED")).rejects.toThrow("Extension disconnected");
+    await expect(result.current.signXdr("UNSIGNED", "review the test transaction")).rejects.toThrow("Extension disconnected");
     expect(kit.signTransaction).not.toHaveBeenCalled();
   });
 
@@ -879,7 +926,7 @@ describe("WalletProvider connection and signing lifecycle", () => {
     kit.getNetwork.mockRejectedValueOnce(new Error("Wallet unavailable"));
 
     await act(async () => {
-      await expect(result.current.signXdr("UNSIGNED")).rejects.toThrow(
+      await expect(result.current.signXdr("UNSIGNED", "review the test transaction")).rejects.toThrow(
         "Signing is disabled until it can be checked",
       );
     });
@@ -890,17 +937,14 @@ describe("WalletProvider connection and signing lifecycle", () => {
   it("blocks signing if the network changes immediately before the signature", async () => {
     const { result } = mountWallet();
     await act(async () => result.current.connect());
-    kit.getNetwork
-      .mockResolvedValueOnce({ networkPassphrase: TESTNET_PASSPHRASE })
-      .mockResolvedValueOnce({ networkPassphrase: PUBLIC_PASSPHRASE });
+    const signing = result.current.signXdr("UNSIGNED", "review the test transaction");
+    const rejection = expect(signing).rejects.toThrow("Switch your wallet to the correct network");
+    const confirm = await screen.findByRole("button", { name: "Continue to wallet" }, { timeout: 3500 });
+    kit.getNetwork.mockResolvedValue({ networkPassphrase: PUBLIC_PASSPHRASE });
+    fireEvent.click(confirm);
+    await rejection;
 
-    await act(async () => {
-      await expect(result.current.signXdr("UNSIGNED")).rejects.toThrow(
-        "Switch your wallet to the correct network",
-      );
-    });
-
-    expect(result.current.networkStatus).toBe("mismatch");
+    await waitFor(() => expect(result.current.networkStatus).toBe("mismatch"));
     expect(kit.signTransaction).not.toHaveBeenCalled();
   });
 

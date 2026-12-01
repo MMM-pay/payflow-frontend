@@ -1,4 +1,5 @@
 {
+  "add a trustline for {0} issued by {1}": "eine Vertrauenslinie für {0} vom Emittenten {1} hinzufügen",
   " (maximum)": " (Maximum)",
   " ({0} failed)": " ({0} fehlgeschlagen)",
   " Plan count is loaded directly from contract state.": " Die Anzahl der Pläne wird direkt aus dem Vertragsstatus geladen.",

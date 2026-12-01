@@ -148,7 +148,7 @@ export interface MerchantSessionDeps {
   /** The merchant account the token is minted for. */
   address: string;
   /** Signs the challenge transaction XDR; the wallet context's `signXdr`. */
-  signXdr: (xdr: string, description?: string) => Promise<string>;
+  signXdr: (xdr: string, description: string) => Promise<string>;
   /** Backend base URL; `config.apiUrl` in production. */
   apiUrl: string;
   /** Passphrase the challenge must be built for; `config.networkPassphrase`. */
