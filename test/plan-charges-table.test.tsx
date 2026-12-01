@@ -109,6 +109,18 @@ describe("PlanPageClient recent charges table", () => {
     expect(screen.getByText("Fee").closest("th")?.className).toContain("text-right");
     expect(screen.getByText("Net").closest("th")?.className).toContain("text-right");
 
+    const table = screen.getByRole("table", { name: "Recent charges" });
+    const headers = Array.from(table.querySelectorAll("thead th"));
+    expect(headers.map((header) => header.textContent)).toEqual([
+      "Mandate", "Subscriber", "Amount", "Fee", "Net", "Tx hash",
+    ]);
+    expect(headers.every((header) => header.getAttribute("scope") === "col")).toBe(true);
+    const region = screen.getByRole("region", { name: "Charge history table" });
+    expect(region.contains(table)).toBe(true);
+    expect(region.tabIndex).toBe(0);
+    region.focus();
+    expect(document.activeElement).toBe(region);
+
     // Non-monetary columns are not monospaced.
     const mandateCell = screen.getByRole("table").querySelector("tbody tr")?.children[0];
     expect(mandateCell?.className).not.toContain("font-mono");
