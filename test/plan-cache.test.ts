@@ -20,6 +20,13 @@ const rpcCalls = vi.hoisted(() => ({
   plans: new Map<string, Record<string, unknown>>(),
 }));
 
+// These tests drive the contract wrappers with stub wallets that do not really sign;
+// signature and network checks are covered in signed-network.test.ts.
+vi.mock("@/lib/signed-network", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/signed-network")>()),
+  assertSignedForNetwork: vi.fn(),
+}));
+
 vi.mock("@stellar/stellar-sdk", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@stellar/stellar-sdk")>();
 

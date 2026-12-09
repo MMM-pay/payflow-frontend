@@ -2,6 +2,7 @@ import {
   Asset,
   BASE_FEE,
   Contract,
+  Keypair,
   Operation,
   TransactionBuilder,
   nativeToScVal,
@@ -22,6 +23,7 @@ import {
 import { config } from "./config";
 import { MAX_NAME_LEN, decodeContractError, nameByteLength } from "./payflow-core";
 import { signingActionDescription } from "./signing-action";
+import { assertSignedForNetwork } from "./signed-network";
 
 import {
   checkProfileName,
@@ -293,6 +295,13 @@ export async function writeContract(
     translateSignatureError(err);
   }
   const signed = TransactionBuilder.fromXDR(signedXdr, config.networkPassphrase);
+  try {
+    // The envelope parses under any passphrase; only the signature shows the network.
+    assertSignedForNetwork(signed, Keypair.fromPublicKey(sourceAddress), config.networkPassphrase);
+  } catch (err) {
+    onProgress?.("failed");
+    throw err;
+  }
 
   const sent = await server.sendTransaction(signed);
   if (sent.status === "ERROR") {
@@ -778,6 +787,7 @@ export async function addTrustline(
   }
 
   const signed = TransactionBuilder.fromXDR(signedXdr, config.networkPassphrase);
+  assertSignedForNetwork(signed, Keypair.fromPublicKey(source), config.networkPassphrase);
   const sent = await server.sendTransaction(signed);
   if (sent.status === "ERROR") {
     throw new Error(`changeTrust rejected: ${JSON.stringify(sent.errorResult)}`);

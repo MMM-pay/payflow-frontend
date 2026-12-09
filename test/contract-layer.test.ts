@@ -17,6 +17,13 @@ import {
  * so a test decides what each simulation and submission returns without a
  * network.
  */
+// These tests drive the contract wrappers with stub wallets that do not really sign;
+// signature and network checks are covered in signed-network.test.ts.
+vi.mock("@/lib/signed-network", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/signed-network")>()),
+  assertSignedForNetwork: vi.fn(),
+}));
+
 vi.mock("@stellar/stellar-sdk", async (importOriginal) => {
   const original = await importOriginal<typeof import("@stellar/stellar-sdk")>();
   return {
