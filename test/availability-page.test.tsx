@@ -200,3 +200,15 @@ it("explains the protocol fee on the plan page (#385)", async () => {
   fireEvent.click(await screen.findByRole("button", { name: "About the protocol fee" }));
   expect(screen.getByRole("tooltip").textContent).toContain("merchant's payout");
 });
+it("shows the plan page's cutoff as relative time, with the exact time on focus (#393)", async () => {
+  const cutoff = Math.floor(Date.now() / 1000) + 3 * 86400 + 60;
+  mocks.plans.mockResolvedValue({ plans: [plan({ available_until: cutoff })] });
+  render(<PlanPageClient planId="1" />);
+  const time = (await screen.findByText(/in 3 days/)).closest("time")!;
+  expect(time.getAttribute("dateTime")).toBe(new Date(cutoff * 1000).toISOString());
+  const exact = time.parentElement!.nextElementSibling as HTMLElement;
+  expect(exact.hidden).toBe(true);
+  fireEvent.focus(time.parentElement!);
+  expect(exact.hidden).toBe(false);
+  expect(exact.textContent).toContain(String(new Date(cutoff * 1000).getFullYear()));
+});
