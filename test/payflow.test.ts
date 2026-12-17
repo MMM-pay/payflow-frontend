@@ -6,6 +6,7 @@ import {
   arg,
   canEditChargeCap,
   canSetMaxCharges,
+  mandateIsPastDue,
   mandatePastDueUntil,
   mandatePauseUntil,
   mandatePendingTransfer,
@@ -131,6 +132,14 @@ describe("mandate readers", () => {
     expect(mandatePauseUntil({ pause_until: 1_700_000_000 })).toBe(1_700_000_000);
     expect(mandatePauseUntil({ pause_until: "soon" })).toBeNull();
     expect(mandatePauseUntil(null)).toBeNull();
+  });
+
+  it("recognises a past-due mandate from contract state or an indexer row (#392)", () => {
+    expect(mandateIsPastDue({ status: ["PastDue"] })).toBe(true);
+    expect(mandateIsPastDue({ status: "PastDue" })).toBe(true);
+    expect(mandateIsPastDue({ status: ["Active"] })).toBe(false);
+    expect(mandateIsPastDue({})).toBe(false);
+    expect(mandateIsPastDue(null)).toBe(false);
   });
 
   it("reads a past-due date from a bigint or a number", () => {

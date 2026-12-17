@@ -54,8 +54,6 @@ const payflowMock = vi.hoisted(() => ({
 
 const payflowHelpers = vi.hoisted(() => ({
   mandatePauseUntil: vi.fn(),
-  mandateIsPastDue: vi.fn(() => false),
-  mandatePastDueUntil: vi.fn(() => null),
   vaultSupportsDepositFor: vi.fn(),
   validateRecipient: vi.fn(),
 }));
@@ -306,6 +304,22 @@ describe("AccountPage", () => {
     expect(chainMock.chainMandatesOf).toHaveBeenCalledWith(SUBSCRIBER, SUBSCRIBER);
     // Cancelled mandates are terminal, so the page must not offer Cancel.
     expect(screen.queryByRole("button", { name: /^Cancel subscription/ })).toBeNull();
+  });
+
+  it("badges a past-due mandate with its grace period, among the active ones (#392)", async () => {
+    const until = Math.floor(Date.now() / 1000) + 3 * 86_400 + 60;
+    payflowMock.vaultBalance.mockResolvedValue(0n);
+    apiMock.mandatesOf.mockResolvedValue({
+      mandates: [mandate({ status: "PastDue", past_due_until: until })],
+    });
+
+    render(<AccountPage />);
+
+    const link = await screen.findByText("Mandate #7");
+    const section = link.closest("section")!;
+    expect(section.getAttribute("aria-labelledby")).toBe("subscription-group-active");
+    expect(within(section).getByText("Past due")).toBeTruthy();
+    expect(section.querySelector("[data-grace]")?.textContent).toContain("Grace period ends in 3 days");
   });
 
   it("disables write actions while the wallet is on the wrong network", async () => {

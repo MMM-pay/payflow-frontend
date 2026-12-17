@@ -8,7 +8,7 @@ import { useSearchParams } from "next/navigation";
 import { api, type ApiCharge, type ApiMandate, type ApiPlan } from "@/lib/api";
 import { chainMandate } from "@/lib/chain";
 import { config } from "@/lib/config";
-import { mandateStatus, type Plan } from "@/lib/payflow-core";
+import { mandateIsPastDue, mandatePastDueUntil, mandateStatus, type Plan } from "@/lib/payflow-core";
 // The SDK-backed contract module loads on demand, so the Stellar SDK
 // stays out of this route's first-load bundle.
 import { payflow } from "@/lib/lazy-payflow";
@@ -27,6 +27,7 @@ import {
   TimeAgo,
   TxLink,
 } from "@/components/ui";
+import { GracePeriodBadge } from "@/components/GracePeriodBadge";
 import { InfoTip } from "@/components/Tooltip";
 import dynamic from "next/dynamic";
 import { confirmTitle } from "@/lib/confirm-title";
@@ -242,10 +243,11 @@ function MandateDetailsInner() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3">
             <h1 className="text-2xl font-semibold tracking-tight">{tr("Mandate #")}{mandate.id}
             </h1>
             <Badge status={status} />
+            {mandateIsPastDue(mandate) && <GracePeriodBadge until={mandatePastDueUntil(mandate)} />}
           </div>
           <p className="mt-1 text-sm text-muted">
             {plan?.name ? (

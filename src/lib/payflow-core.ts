@@ -300,7 +300,8 @@ export function mandatePauseUntil(mandate: unknown): number | null {
  * the past-due badge and notice rather than guessing at support.
  */
 export function mandateIsPastDue(mandate: unknown): boolean {
-  return mandateStatus(mandate) === "PastDue";
+  const status = (mandate as { status?: unknown } | null | undefined)?.status;
+  return mandateStatus(status) === "PastDue";
 }
 
 /**

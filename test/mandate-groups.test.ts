@@ -11,6 +11,11 @@ describe("subscription grouping by status (#297)", () => {
     expect(mandateGroup(["Paused"])).toBe("paused");
   });
 
+  it("keeps a past-due mandate with the active ones, since it has not ended (#392)", () => {
+    expect(mandateGroup("PastDue")).toBe("active");
+    expect(mandateGroup(["PastDue"])).toBe("active");
+  });
+
   it("treats cancelled, completed and unknown statuses as ended", () => {
     expect(mandateGroup("Cancelled")).toBe("ended");
     expect(mandateGroup("Completed")).toBe("ended");

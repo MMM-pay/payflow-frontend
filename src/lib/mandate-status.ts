@@ -21,13 +21,14 @@ export type MandateGroupKey = "active" | "paused" | "ended";
 /**
  * Which section a mandate belongs in.
  *
- * Only "Active" and "Paused" are their own sections; cancelled, completed and
- * anything this build does not recognise are grouped under "ended" so a
- * future status cannot silently disappear from the list.
+ * A past-due mandate is still running and needs the subscriber to top up
+ * before its grace period ends, so it stays with the active ones. Cancelled,
+ * completed and anything this build does not recognise are grouped under
+ * "ended" so a future status cannot silently disappear from the list.
  */
 export function mandateGroup(raw: unknown): MandateGroupKey {
   const status = mandateStatus(raw);
-  if (status === "Active") return "active";
+  if (status === "Active" || status === "PastDue") return "active";
   if (status === "Paused") return "paused";
   return "ended";
 }
