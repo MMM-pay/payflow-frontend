@@ -194,3 +194,9 @@ it("keeps unlimited detail-route subscriptions working", async () => {
   fireEvent.click(await screen.findByRole("button", { name: "Subscribe" }));
   await vi.waitFor(() => expect(mocks.subscribe).toHaveBeenCalledTimes(1));
 });
+it("explains the protocol fee on the plan page (#385)", async () => {
+  mocks.plans.mockResolvedValue({ plans: [plan()] });
+  render(<PlanPageClient planId="1" />);
+  fireEvent.click(await screen.findByRole("button", { name: "About the protocol fee" }));
+  expect(screen.getByRole("tooltip").textContent).toContain("merchant's payout");
+});

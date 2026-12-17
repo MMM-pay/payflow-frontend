@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { InfoTip, Tooltip } from "@/components/Tooltip";
 import { TimeAgo } from "@/components/ui";
 
@@ -93,6 +93,69 @@ describe("InfoTip", () => {
     expect(button.getAttribute("aria-expanded")).toBe("true");
     fireEvent.click(button);
     expect(tooltip().hidden).toBe(true);
+  });
+
+  // A real press is not just a click: the browser hovers and focuses the
+  // button first, and either one opens the tooltip.
+  function press(button: HTMLElement) {
+    fireEvent.pointerDown(button);
+    fireEvent.mouseEnter(button.parentElement as HTMLElement);
+    if (document.activeElement !== button) act(() => button.focus());
+    fireEvent.click(button);
+  }
+
+  it("stays open after the tap that opened it, and closes on the next one", () => {
+    render(<InfoTip label="About the protocol fee">The protocol takes 1% of every charge.</InfoTip>);
+    const button = screen.getByRole("button", { name: "About the protocol fee" });
+
+    press(button);
+    expect(tooltip().hidden).toBe(false);
+    press(button);
+    expect(tooltip().hidden).toBe(true);
+    press(button);
+    expect(tooltip().hidden).toBe(false);
+  });
+
+  it("opens again on the first press after Escape", () => {
+    render(<InfoTip label="About the protocol fee">The protocol takes 1% of every charge.</InfoTip>);
+    const button = screen.getByRole("button", { name: "About the protocol fee" });
+    press(button);
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(tooltip().hidden).toBe(true);
+    press(button);
+    expect(tooltip().hidden).toBe(false);
+  });
+
+  it("closes when the reader presses elsewhere, even if the button never took focus", () => {
+    // Safari on iOS does not focus a tapped button, so there is no blur.
+    render(<InfoTip label="About the protocol fee">The protocol takes 1% of every charge.</InfoTip>);
+    fireEvent.click(screen.getByRole("button", { name: "About the protocol fee" }));
+    fireEvent.pointerDown(tooltip());
+    expect(tooltip().hidden).toBe(false);
+    fireEvent.pointerDown(document.body);
+    expect(tooltip().hidden).toBe(true);
+  });
+
+  it.each([
+    ["left", -40, "translateX(48px)"],
+    ["right", window.innerWidth - 200, "translateX(-64px)"],
+    ["neither", 100, ""],
+  ])("moves back on screen when it would be cut off at the edge: %s", (_edge, left, transform) => {
+    const rect = vi
+      .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+      .mockReturnValue(new DOMRect(left, 0, 256, 40));
+    Object.defineProperty(document.documentElement, "clientWidth", {
+      configurable: true,
+      value: window.innerWidth,
+    });
+    try {
+      render(<InfoTip label="About the protocol fee">The protocol takes 1% of every charge.</InfoTip>);
+      fireEvent.click(screen.getByRole("button", { name: "About the protocol fee" }));
+      expect(tooltip().style.transform).toBe(transform);
+    } finally {
+      rect.mockRestore();
+      Reflect.deleteProperty(document.documentElement, "clientWidth");
+    }
   });
 
   it("renders nothing without an explanation", () => {

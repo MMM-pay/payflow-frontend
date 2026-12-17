@@ -1124,6 +1124,8 @@
   "Save profile": "Save profile",
   "Preview on plan cards": "Preview on plan cards",
   "Your business name": "Your business name",
+  "The protocol fee comes out of the merchant's payout. It is never added to what the subscriber pays.": "The protocol fee comes out of the merchant's payout. It is never added to what the subscriber pays.",
+  "The mandate ends by itself after this many charges: {0}.": "The mandate ends by itself after this many charges: {0}.",
   "About the charge cap": "About the charge cap",
   "The mandate ends by itself once this many charges have been made. It cannot be set below the charges already made.": "The mandate ends by itself once this many charges have been made. It cannot be set below the charges already made.",
   "Checking saved wallet…": "Checking saved wallet…",

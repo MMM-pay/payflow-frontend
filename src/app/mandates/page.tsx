@@ -27,6 +27,7 @@ import {
   TimeAgo,
   TxLink,
 } from "@/components/ui";
+import { InfoTip } from "@/components/Tooltip";
 import dynamic from "next/dynamic";
 import { confirmTitle } from "@/lib/confirm-title";
 
@@ -280,7 +281,18 @@ function MandateDetailsInner() {
         <Stat
           label={tr("Charges made")}
           value={`${mandate.charges_made} / ${mandate.max_charges > 0 ? mandate.max_charges : "∞"}`}
-          hint={mandate.max_charges > 0 ?tr("{0} left", { "0": mandate.max_charges - mandate.charges_made }) :tr("open-ended")}
+          hint={
+            mandate.max_charges > 0 ? (
+              <span className="inline-flex items-center gap-1">
+                {tr("{0} left", { "0": mandate.max_charges - mandate.charges_made })}
+                <InfoTip label={tr("About the charge cap")}>
+                  {tr("The mandate ends by itself after this many charges: {0}.", { "0": formatNumber(mandate.max_charges) })}
+                </InfoTip>
+              </span>
+            ) : (
+              tr("open-ended")
+            )
+          }
         />
         <Stat
           label={tr("Next charge")}
@@ -290,7 +302,12 @@ function MandateDetailsInner() {
         <Stat
           label={tr("Protocol fee")}
           value={`${mandate.fee_bps / 100}%`}
-          hint={<Money amount={feeAmount} meta={tokenMeta} digits={4} />}
+          hint={
+            <span className="inline-flex items-center gap-1">
+              <Money amount={feeAmount} meta={tokenMeta} digits={4} />
+              <InfoTip label={tr("About the protocol fee")}>{tr("The protocol fee comes out of the merchant's payout. It is never added to what the subscriber pays.")}</InfoTip>
+            </span>
+          }
         />
       </div>
 

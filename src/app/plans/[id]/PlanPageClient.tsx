@@ -18,6 +18,7 @@ import { useWallet } from "@/lib/wallet";
 import { AddressDisplay } from "@/components/AddressDisplay";
 import { AddressLink, Badge, Empty, Notice, Panel, SkeletonPlanDetail, TxLink } from "@/components/ui";
 import { Money } from "@/components/Money";
+import { InfoTip } from "@/components/Tooltip";
 import { cursorPage, TABLE_PAGE_SIZE } from "@/lib/pagination";
 import { metaFor, useTokenMetas } from "@/lib/token";
 
@@ -261,7 +262,10 @@ export function PlanPageClient({ planId }: PlanPageClientProps) {
             </div>
           )}
           <div>
-            <span className="label">{tr("Protocol fee")}</span>
+            <div className="flex items-center gap-1">
+              <span className="label">{tr("Protocol fee")}</span>
+              <InfoTip label={tr("About the protocol fee")}>{tr("The protocol fee comes out of the merchant's payout. It is never added to what the subscriber pays.")}</InfoTip>
+            </div>
             <div className="text-sm text-muted">
               {feeBps === null ? (feeUnavailable ? tr("Unavailable") : tr("Checking…")) : formatFeeBps(feeBps)}
             </div>

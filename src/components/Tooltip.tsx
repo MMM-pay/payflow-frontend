@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useState, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 
 /**
  * A tooltip for short inline help, following WAI-ARIA's tooltip pattern and
@@ -8,7 +8,9 @@ import { useEffect, useId, useState, type ReactNode } from "react";
  *
  * - it opens on pointer hover and on keyboard focus, not on hover alone;
  * - it stays open while the pointer is over the tooltip itself (hoverable);
- * - Escape closes it without moving focus (dismissible);
+ * - Escape closes it without moving focus (dismissible), and so does a press
+ *   anywhere else;
+ * - it moves sideways when it would be cut off at the edge of the screen;
  * - it is tied to its trigger with `aria-describedby`, so a screen reader
  *   reads it after the trigger's name.
  *
@@ -34,10 +36,15 @@ export function Tooltip({
   announce?: boolean;
   className?: string;
 }) {
-  const { id, open, show, hide, triggerProps } = useTooltip(announce);
+  const { id, wrapper, open, show, hide, triggerProps } = useTooltip(announce);
   if (isEmpty(content)) return <>{children}</>;
   return (
-    <span className={`relative inline-flex ${className}`} onMouseEnter={show} onMouseLeave={hide}>
+    <span
+      ref={wrapper}
+      className={`relative inline-flex ${className}`}
+      onMouseEnter={show}
+      onMouseLeave={hide}
+    >
       {/* Focus opens the explanation below (`onFocus` in triggerProps) and
           `aria-describedby` reads it out, so the trigger is an interactive
           control for keyboard users even though it only displays text. */}
@@ -60,19 +67,25 @@ export function Tooltip({
  * A small "?" button that explains a field, e.g. the protocol fee or a
  * mandate's charge cap. `label` is the button's accessible name ("About the
  * protocol fee"); the explanation is its description. Pressing the button
- * toggles the tooltip, so it also works on touch screens, which have no hover.
+ * opens the tooltip and pressing it again closes it, so it also works on touch
+ * screens, which have no hover.
  */
 export function InfoTip({ label, children }: { label: string; children: ReactNode }) {
-  const { id, open, show, hide, toggle, triggerProps } = useTooltip(true);
+  const { id, wrapper, open, show, hide, press, triggerProps } = useTooltip(true);
   if (isEmpty(children)) return null;
   return (
-    <span className="relative inline-flex align-middle" onMouseEnter={show} onMouseLeave={hide}>
+    <span
+      ref={wrapper}
+      className="relative inline-flex align-middle"
+      onMouseEnter={show}
+      onMouseLeave={hide}
+    >
       <button
         type="button"
         aria-label={label}
         aria-expanded={open}
         className="inline-flex h-5 w-5 items-center justify-center rounded-full border border-edge text-[0.7rem] font-semibold leading-none text-muted hover:text-fg focus:outline-none focus-visible:ring-2 focus-visible:ring-accent"
-        onClick={toggle}
+        onClick={press}
         {...triggerProps}
       >
         <span aria-hidden="true">?</span>
@@ -86,25 +99,48 @@ export function InfoTip({ label, children }: { label: string; children: ReactNod
 
 function useTooltip(announce: boolean) {
   const id = useId();
+  const wrapper = useRef<HTMLSpanElement>(null);
   const [open, setOpen] = useState(false);
+  // A press hovers and focuses the button before it clicks it, so the tooltip
+  // is already open by then. Only a second press may close it.
+  const [pressed, setPressed] = useState(false);
 
   useEffect(() => {
     if (!open) return;
+    const close = () => {
+      setOpen(false);
+      setPressed(false);
+    };
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setOpen(false);
+      if (event.key === "Escape") close();
+    };
+    // Safari on iOS does not focus a tapped button, so blur is not enough.
+    const onPointerDown = (event: PointerEvent) => {
+      if (!wrapper.current?.contains(event.target as Node)) close();
     };
     document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
+    document.addEventListener("pointerdown", onPointerDown);
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      document.removeEventListener("pointerdown", onPointerDown);
+    };
   }, [open]);
 
   const show = () => setOpen(true);
-  const hide = () => setOpen(false);
+  const hide = () => {
+    setOpen(false);
+    setPressed(false);
+  };
   return {
     id,
+    wrapper,
     open,
     show,
     hide,
-    toggle: () => setOpen((value) => !value),
+    press: () => {
+      setOpen(!pressed);
+      setPressed(!pressed);
+    },
     triggerProps: {
       onFocus: show,
       onBlur: hide,
@@ -112,6 +148,9 @@ function useTooltip(announce: boolean) {
     },
   };
 }
+
+/** The gap kept between an open tooltip and the edge of the screen, in pixels. */
+const EDGE_GAP = 8;
 
 function Bubble({
   id,
@@ -124,10 +163,25 @@ function Bubble({
   announce: boolean;
   children: ReactNode;
 }) {
+  const bubble = useRef<HTMLSpanElement>(null);
+
+  // Centred on its trigger, the tooltip would be cut off when the trigger is
+  // near the side of a phone screen. Move it back by as much as it overflows.
+  useLayoutEffect(() => {
+    const element = bubble.current;
+    if (!element || !open) return;
+    element.style.transform = "";
+    const { left, right } = element.getBoundingClientRect();
+    const limit = document.documentElement.clientWidth - EDGE_GAP;
+    const shift = left < EDGE_GAP ? EDGE_GAP - left : right > limit ? limit - right : 0;
+    if (shift !== 0) element.style.transform = `translateX(${shift}px)`;
+  }, [open, children]);
+
   // Always in the DOM so `aria-describedby` resolves; `hidden` keeps it off
   // screen and out of the accessibility tree's reading order until shown.
   return (
     <span
+      ref={bubble}
       role="tooltip"
       id={id}
       hidden={!open}

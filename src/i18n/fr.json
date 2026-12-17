@@ -1124,6 +1124,8 @@
   "Save profile": "Enregistrer le profil",
   "Preview on plan cards": "Aperçu sur les cartes des offres",
   "Your business name": "Le nom de votre entreprise",
+  "The protocol fee comes out of the merchant's payout. It is never added to what the subscriber pays.": "Les frais de protocole sont prélevés sur le versement du marchand. Ils ne s'ajoutent jamais à ce que paie l'abonné.",
+  "The mandate ends by itself after this many charges: {0}.": "Le mandat prend fin de lui-même après ce nombre de prélèvements : {0}.",
   "About the charge cap": "À propos du plafond de prélèvements",
   "The mandate ends by itself once this many charges have been made. It cannot be set below the charges already made.": "Le mandat prend fin automatiquement une fois ce nombre de prélèvements effectué. Cette valeur ne peut pas être inférieure au nombre de prélèvements déjà effectués.",
   "Checking saved wallet…": "Vérification du portefeuille enregistré…",

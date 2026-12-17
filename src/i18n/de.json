@@ -1121,6 +1121,8 @@
   "A display name and URL shown to subscribers on plan cards.": "Ein Anzeigename und eine URL, die Abonnenten auf Angebotskarten sehen.",
   "A display name and URL shown to subscribers on plan cards. Stored on-chain.": "Ein Anzeigename und eine URL für Angebotskarten, die On-Chain gespeichert werden.",
   "Profile saved. Transaction": "Profil gespeichert. Transaktion",
+  "The protocol fee comes out of the merchant's payout. It is never added to what the subscriber pays.": "Die Protokollgebühr wird von der Auszahlung des Händlers abgezogen. Sie kommt nie zu dem hinzu, was der Abonnent zahlt.",
+  "The mandate ends by itself after this many charges: {0}.": "Das Mandat endet von selbst nach dieser Anzahl von Abbuchungen: {0}.",
   "About the charge cap": "Zum Abbuchungslimit",
   "The mandate ends by itself once this many charges have been made. It cannot be set below the charges already made.": "Das Mandat endet automatisch, sobald diese Anzahl an Abbuchungen erreicht ist. Der Wert kann nicht unter die bereits erfolgten Abbuchungen gesetzt werden.",
   "Address unavailable": "Adresse nicht verfügbar",
