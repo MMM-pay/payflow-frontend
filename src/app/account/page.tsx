@@ -76,6 +76,7 @@ import {
 } from "@/lib/reminders";
 import {
   checkWithdraw,
+  formatAmount,
   fromStroops,
   minPauseDate,
   parsePauseDate,
@@ -278,6 +279,10 @@ function AccountInner() {
   const isReadOnly = Boolean(targetAddress && (!address || address !== targetAddress));
 
   const [balance, setBalance] = useState<bigint | null>(null);
+  // Tracks the message to announce via the aria-live region. Empty until the
+  // balance changes after the initial page load (null → first value is silent).
+  const [balanceAnnouncement, setBalanceAnnouncement] = useState("");
+  const balanceSeenOnce = useRef(false);
   const [mandates, setMandates] = useState<ApiMandate[] | null>(null);
   const [mandatesUnavailable, setMandatesUnavailable] = useState(false);
   const [history, setHistory] = useState<ApiVaultEvent[] | null>(null);
@@ -1062,6 +1067,25 @@ function AccountInner() {
   const transferAvailable =
     transferSupport === true && (mandates ?? []).some((m) => mandateSupportsTransfer(m));
 
+  // Announce vault balance updates to screen readers (issue #533).
+  // The first time the balance arrives from null we set the "seen" flag but
+  // stay silent; every subsequent change (deposit, withdrawal, charge) speaks.
+  useEffect(() => {
+    if (balance === null) return;
+    if (!balanceSeenOnce.current) {
+      balanceSeenOnce.current = true;
+      return;
+    }
+    setBalanceAnnouncement(
+      tr("Vault balance updated to {0}", {
+        "0": formatAmount(balance, vaultMeta),
+      }),
+    );
+  // formatAmount and vaultMeta are stable across renders; tr changes only with
+  // locale which is itself a meaningful change worth re-announcing.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [balance]);
+
   function openPausePicker(mandateId: number) {
     if (isReadOnly) return;
     setPauseFor(mandateId);
@@ -1297,6 +1321,18 @@ function AccountInner() {
           </div>
         </div>
       ))}
+
+      {/* Hidden live region: announces vault balance changes to screen readers.
+          Empty on initial load; filled only when the balance changes after the
+          first value arrives, so the page load itself stays silent. */}
+      <div
+        role="status"
+        aria-live="polite"
+        aria-atomic="true"
+        className="sr-only"
+      >
+        {balanceAnnouncement}
+      </div>
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
         <Stat
