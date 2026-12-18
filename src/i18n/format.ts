@@ -13,13 +13,14 @@ export const localeTag = (locale: Locale) =>
 export const isRtlLocale = (locale: Locale) => locale === "ar";
 export const direction = (locale: Locale): "ltr" | "rtl" => isRtlLocale(locale) ? "rtl" : "ltr";
 
-const numberFormatters = new Map<Locale, Intl.NumberFormat>();
+const numberFormatters = new Map<string, Intl.NumberFormat>();
 
-export function numberFormatterFor(locale: Locale): Intl.NumberFormat {
-  let formatter = numberFormatters.get(locale);
+export function numberFormatterFor(locale: Locale, options?: Intl.NumberFormatOptions): Intl.NumberFormat {
+  const key = options ? `${locale}:${JSON.stringify(options)}` : locale;
+  let formatter = numberFormatters.get(key);
   if (!formatter) {
-    formatter = new Intl.NumberFormat(localeTag(locale));
-    numberFormatters.set(locale, formatter);
+    formatter = new Intl.NumberFormat(localeTag(locale), options);
+    numberFormatters.set(key, formatter);
   }
   return formatter;
 }
@@ -132,6 +133,18 @@ export function formatCurrencyValue(
   }).join("");
 }
 
+const dateTimeFormatters = new Map<string, Intl.DateTimeFormat>();
+
+function dateTimeFormatterFor(locale: Locale, options: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
+  const key = `${locale}:${JSON.stringify(options)}`;
+  let formatter = dateTimeFormatters.get(key);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat(localeTag(locale), options);
+    dateTimeFormatters.set(key, formatter);
+  }
+  return formatter;
+}
+
 export function formatDate(seconds: number, locale: Locale): string {
   if (!seconds) return "—";
   return dateTimeFormatterFor(locale, { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }).format(new Date(seconds * 1000));
@@ -233,7 +246,7 @@ export function formatFeeBps(bps: number, locale: Locale): string {
   return numberFormatterFor(locale, { style: "percent", maximumFractionDigits: 2 }).format(Number.isFinite(bps) && bps > 0 ? bps / 10_000 : 0);
 }
 
-export function formatUnit(
+export function formatWithUnit(
   value: number,
   unit: Intl.NumberFormatOptions["unit"],
   locale: Locale,
