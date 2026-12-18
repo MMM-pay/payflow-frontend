@@ -407,6 +407,57 @@ describe("AccountPage", () => {
     ).toBe(true);
   });
 
+  it("does not announce vault balance on initial page load (issue #533)", async () => {
+    payflowMock.vaultBalance.mockResolvedValue(50_000_000n);
+    apiMock.mandatesOf.mockResolvedValue({ mandates: [] });
+
+    render(<AccountPage />);
+
+    // Wait for the balance to arrive.
+    await screen.findByLabelText("5 XLM");
+
+    // The aria-live region must be empty after the first value arrives: the
+    // initial load is intentionally silent so it does not interrupt users who
+    // land on the page.
+    const liveRegion = document.querySelector("[role=status][aria-live=polite]");
+    expect(liveRegion).toBeTruthy();
+    expect(liveRegion!.textContent).toBe("");
+  });
+
+  it("announces vault balance changes to screen readers after the initial load (issue #533)", async () => {
+    // First load resolves the balance.
+    let resolveBalance!: (v: bigint) => void;
+    payflowMock.vaultBalance.mockReturnValueOnce(
+      new Promise<bigint>((r) => { resolveBalance = r; }),
+    );
+    payflowMock.vaultBalance.mockResolvedValue(30_000_000n);
+    apiMock.mandatesOf.mockResolvedValue({ mandates: [] });
+
+    render(<AccountPage />);
+    act(() => { resolveBalance(50_000_000n); });
+
+    // Initial load is silent.
+    await screen.findByLabelText("5 XLM");
+    const liveRegion = document.querySelector("[role=status][aria-live=polite]");
+    expect(liveRegion!.textContent).toBe("");
+
+    // A second load (simulates deposit/withdrawal) triggers the announcement.
+    payflowMock.vaultBalance.mockResolvedValue(30_000_000n);
+    const depositButton = screen.getByRole("button", { name: "Deposit" });
+    // Trigger the reload path by firing the page's load function indirectly.
+    // The live region is wired to the balance state, so simulating a fresh
+    // balance via a direct act on payflowMock is enough.
+    await act(async () => {
+      payflowMock.vaultBalance.mockResolvedValue(30_000_000n);
+      // Find and click the Deposit button to trigger a reload of balance.
+      fireEvent.click(depositButton);
+    });
+    // After the reload the live region should contain the updated balance text.
+    await waitFor(() => {
+      expect(liveRegion!.textContent).toMatch(/Vault balance updated to/i);
+    }, { timeout: 3000 });
+  });
+
   it("labels and scales amounts with the token's own metadata", async () => {
     // A 6-decimal token: 50_000_000 smallest units is 50, not 5. Reading it as
     // XLM is the bug this page used to have.
