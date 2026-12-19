@@ -407,6 +407,40 @@ describe("AccountPage", () => {
     ).toBe(true);
   });
 
+  it("vault balance reflects deposit after on-chain confirmation (#539)", async () => {
+    // Before deposit: balance is 5 XLM (50_000_000 stroops).
+    payflowMock.vaultBalance
+      .mockResolvedValueOnce(50_000_000n)
+      // After deposit of 2 XLM the contract returns the new balance 70_000_000.
+      .mockResolvedValue(70_000_000n);
+    apiMock.mandatesOf.mockResolvedValue({ mandates: [mandate()] });
+    // deposit() resolves with a tx hash, triggering run() → load() → vaultBalance.
+    payflowMock.deposit.mockResolvedValue("deposit-tx-hash-abc");
+
+    render(<AccountPage />);
+
+    // Initial balance renders.
+    expect(await screen.findByLabelText("5 XLM")).toBeTruthy();
+
+    // Enter a valid deposit amount and click Deposit.
+    const input = screen.getByLabelText("Amount (XLM)");
+    fireEvent.change(input, { target: { value: "2" } });
+    const depositBtn = screen.getByRole("button", { name: "Deposit" });
+    fireEvent.click(depositBtn);
+
+    // After the transaction confirms (deposit mock resolves), load() re-fetches
+    // and vaultBalance returns the incremented balance.
+    expect(await screen.findByLabelText("7 XLM")).toBeTruthy();
+    expect(payflowMock.deposit).toHaveBeenCalledWith(
+      SUBSCRIBER,
+      expect.any(Function),
+      expect.any(String),
+      20_000_000n, // 2 XLM in stroops
+    );
+    // vaultBalance must be called at least twice: initial load + after deposit.
+    expect(payflowMock.vaultBalance.mock.calls.length).toBeGreaterThanOrEqual(2);
+  });
+
   it("labels and scales amounts with the token's own metadata", async () => {
     // A 6-decimal token: 50_000_000 smallest units is 50, not 5. Reading it as
     // XLM is the bug this page used to have.
