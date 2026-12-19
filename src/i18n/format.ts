@@ -15,13 +15,18 @@ export const direction = (locale: Locale): "ltr" | "rtl" => isRtlLocale(locale) 
 
 const numberFormatters = new Map<Locale, Intl.NumberFormat>();
 
-export function numberFormatterFor(locale: Locale): Intl.NumberFormat {
+export function numberFormatterFor(locale: Locale, options?: Intl.NumberFormatOptions): Intl.NumberFormat {
+  if (options) return new Intl.NumberFormat(localeTag(locale), options);
   let formatter = numberFormatters.get(locale);
   if (!formatter) {
     formatter = new Intl.NumberFormat(localeTag(locale));
     numberFormatters.set(locale, formatter);
   }
   return formatter;
+}
+
+function dateTimeFormatterFor(locale: Locale, options: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
+  return new Intl.DateTimeFormat(localeTag(locale), options);
 }
 
 export function formatNumber(value: number | bigint, locale: Locale): string {
@@ -231,14 +236,6 @@ export function formatPeriod(seconds: number, locale: Locale): string {
 }
 export function formatFeeBps(bps: number, locale: Locale): string {
   return numberFormatterFor(locale, { style: "percent", maximumFractionDigits: 2 }).format(Number.isFinite(bps) && bps > 0 ? bps / 10_000 : 0);
-}
-
-export function formatUnit(
-  value: number,
-  unit: Intl.NumberFormatOptions["unit"],
-  locale: Locale,
-): string {
-  return numberFormatterFor(locale, { style: "unit", unit, unitDisplay: "long" }).format(value);
 }
 
 /** Localize the exact decimal output of the existing bigint oracle estimator. */
