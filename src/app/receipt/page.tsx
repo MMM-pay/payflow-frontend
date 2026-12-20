@@ -277,6 +277,7 @@ function ReceiptContent() {
         <section className="border-t border-edge py-4 print:border-slate-300 print:py-3">
           <h2 className="sr-only">{tr("Payment breakdown")}</h2>
           <table className="w-full text-sm print:text-xs">
+            <caption className="sr-only">{tr("Payment breakdown")}</caption>
             <thead>
               <tr className="border-b border-edge text-start text-xs uppercase tracking-wider text-muted print:border-slate-300 print:text-slate-500">
                 <th scope="col" className="pb-2 font-medium">{tr("Description")}</th>
@@ -285,20 +286,20 @@ function ReceiptContent() {
             </thead>
             <tbody className="divide-y divide-edge print:divide-slate-200">
               <tr>
-                <td className="py-2.5 text-muted print:text-slate-700">{tr("Subscription charge (Mandate #")}{receipt.mandateId})
-                </td>
+                <th scope="row" className="py-2.5 text-start font-normal text-muted print:text-slate-700">{tr("Subscription charge (Mandate #")}{receipt.mandateId})
+                </th>
                 <td className="py-2.5 text-right font-mono text-soft print:text-black tabular-nums">
                   <Money amount={receipt.gross} meta={receipt.tokenMeta} className="print:text-black" />
                 </td>
               </tr>
               <tr>
-                <td className="py-2 text-muted print:text-slate-700">{tr("Protocol fee")}</td>
+                <th scope="row" className="py-2 text-start font-normal text-muted print:text-slate-700">{tr("Protocol fee")}</th>
                 <td className="py-2 text-end font-mono text-muted print:text-slate-600 tabular-nums">
                   <Money amount={-receipt.fee} meta={receipt.tokenMeta} className="print:text-black" />
                 </td>
               </tr>
               <tr>
-                <td className="py-2 text-muted print:text-slate-700">{tr("Net payout to merchant")}</td>
+                <th scope="row" className="py-2 text-start font-normal text-muted print:text-slate-700">{tr("Net payout to merchant")}</th>
                 <td className="py-2 text-end font-mono text-muted print:text-slate-600 tabular-nums">
                   <Money amount={receipt.net} meta={receipt.tokenMeta} className="print:text-black" />
                 </td>

@@ -405,7 +405,7 @@ function ChargeAttemptsHistory({
         aria-expanded={expanded}
         aria-controls={`attempts-${mandateId}`}
       >
-        {expanded ? "▼" : "▶"}{" "}{tr("Charge attempt history")}</button>
+        <span aria-hidden="true">{expanded ? "▼" : "▶"}</span>{" "}{tr("Charge attempt history")}</button>
       {expanded && (
         <div id={`attempts-${mandateId}`} className="mt-2 rounded-lg border border-edge p-3">
           {loading ? (

@@ -543,9 +543,9 @@ function MandateDetailsInner() {
               <tbody className="divide-y divide-edge">
                 {visibleCharges.map((c) => (
                   <tr key={c.tx_hash} className="hover:bg-surface/50">
-                    <td className="py-3 pe-4 tabular-nums">
+                    <th scope="row" className="py-3 pe-4 text-start font-normal tabular-nums">
                       #{c.ledger}
-                    </td>
+                    </th>
                     <td className="py-3 px-4 tabular-nums">
                       #{formatNumber(c.charges_made)}
                     </td>

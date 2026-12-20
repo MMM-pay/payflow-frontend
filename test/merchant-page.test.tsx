@@ -137,6 +137,36 @@ afterEach(() => {
 const PLAN_TOKEN_XLM = "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC";
 const PLAN_TOKEN_USDC = "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA";
 
+describe("MerchantPage monthly subscriber activity table accessibility", () => {
+  it("names the table and scopes its column and row headers", async () => {
+    apiMock.merchantChurn.mockResolvedValue({
+      merchant: MERCHANT,
+      bucket: "month",
+      totals: { started: 1, cancelled: 0, ended: 0, completed: 0, net: 1 },
+      buckets: [
+        { bucket: "2026-01", started: 1, cancelled: 0, ended: 0, completed: 0, net: 1 },
+      ],
+    });
+
+    render(<MerchantPage />);
+
+    const table = await screen.findByRole("table", { name: /Monthly subscription starts/ });
+    const columnHeaders = within(table).getAllByRole("columnheader");
+    expect(columnHeaders.map((header) => header.textContent)).toEqual([
+      "Month (UTC)",
+      "Started",
+      "Subscriber cancellations",
+      "Merchant-ended",
+      "Completed",
+      "Net subscriber change",
+    ]);
+    expect(columnHeaders.every((header) => header.getAttribute("scope") === "col")).toBe(true);
+    const rowHeaders = within(table).getAllByRole("rowheader");
+    expect(rowHeaders.map((header) => header.textContent)).toEqual(["2026-01"]);
+    expect(rowHeaders.every((header) => header.getAttribute("scope") === "row")).toBe(true);
+  });
+});
+
 describe("MerchantPage amount rendering", () => {
   it("preserves a zero collected total", async () => {
     chainMock.chainMerchantSummary.mockReturnValue({
