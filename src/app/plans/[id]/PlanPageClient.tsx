@@ -7,7 +7,7 @@ import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react"
 import Link from "next/link";
 import { api, type ApiMandate, type ApiPlan } from "@/lib/api";
 import { chainMandatesFor, chainPlans, planChargeRow, type PlanCharge } from "@/lib/chain";
-import { downloadReceiptPdf } from "@/lib/receipt";
+import { downloadReceipt } from "@/lib/receipt";
 import { planAvailability } from "@/lib/availability";
 import { checkChargeLimit } from "@/lib/subscribe-confirmation";
 import { config } from "@/lib/config";
@@ -320,14 +320,23 @@ export function PlanPageClient({ planId }: PlanPageClientProps) {
                       <button
                         type="button"
                         className="btn-ghost text-xs"
-                        onClick={() => downloadReceiptPdf({
+                        onClick={() => void downloadReceipt({
+                          txHash: c.txHash,
+                          mandateId: Number(c.mandateId),
+                          date: new Date(c.ledger * 1000).toISOString(),
+                          timestamp: c.ledger * 1000,
+                          subscriber: c.subscriber,
                           merchant: plan.merchant,
-                          planName: plan.name || `Plan #${plan.id}`,
-                          amount: `${c.amount} ${tokenMeta.symbol}`,
-                          token: tokenMeta.symbol,
-                          chargeDate: new Date(c.ledger * 1000).toISOString(),
-                          mandateId: c.mandateId,
-                          txHash: c.txHash
+                          gross: BigInt(Math.round(Number(c.amount) * 10**tokenMeta.decimals)),
+                          fee: BigInt(Math.round(Number(c.fee) * 10**tokenMeta.decimals)),
+                          net: BigInt(Math.round(Number(c.net) * 10**tokenMeta.decimals)),
+                          tokenMeta,
+                          chargeNumber: null,
+                          totalCharges: null,
+                          ledger: c.ledger,
+                          period: plan.period,
+                          planId: plan.id,
+                          source: "api"
                         })}
                       >
                         {tr("Download receipt")}
