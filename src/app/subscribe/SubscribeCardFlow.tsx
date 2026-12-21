@@ -1,7 +1,7 @@
 "use client";
 
-import React from "react";
-import { type ApiPlan } from "@/lib/api";
+import React, { useState, useEffect, useCallback } from "react";
+import { api, type ApiPlan } from "@/lib/api";
 import { useI18n } from "@/i18n/provider";
 import { Money } from "@/components/Money";
 import { Badge } from "@/components/ui";
