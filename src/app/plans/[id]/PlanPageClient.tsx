@@ -7,6 +7,7 @@ import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react"
 import Link from "next/link";
 import { api, type ApiMandate, type ApiPlan } from "@/lib/api";
 import { chainMandatesFor, chainPlans, planChargeRow, type PlanCharge } from "@/lib/chain";
+import { downloadReceiptPdf } from "@/lib/receipt";
 import { planAvailability } from "@/lib/availability";
 import { checkChargeLimit } from "@/lib/subscribe-confirmation";
 import { config } from "@/lib/config";
@@ -299,6 +300,7 @@ export function PlanPageClient({ planId }: PlanPageClientProps) {
                   <th scope="col" className="text-muted text-right text-end">{tr("Fee")}</th>
                   <th scope="col" className="text-muted text-right text-end">{tr("Net")}</th>
                   <th scope="col" className="text-muted text-start">{tr("Tx hash")}</th>
+                  <th scope="col" className="text-muted text-end"><span className="sr-only">{tr("Receipt")}</span></th>
                 </tr>
               </thead>
               <tbody>
@@ -313,6 +315,23 @@ export function PlanPageClient({ planId }: PlanPageClientProps) {
                     <td className="py-2 text-right text-end font-mono tabular-nums">{c.net}{" "}{tokenMeta.symbol}</td>
                     <td className="py-2">
                       <TxLink hash={c.txHash} />
+                    </td>
+                    <td className="py-2 text-right text-end">
+                      <button
+                        type="button"
+                        className="btn-ghost text-xs"
+                        onClick={() => downloadReceiptPdf({
+                          merchant: plan.merchant,
+                          planName: plan.name || `Plan #${plan.id}`,
+                          amount: `${c.amount} ${tokenMeta.symbol}`,
+                          token: tokenMeta.symbol,
+                          chargeDate: new Date(c.ledger * 1000).toISOString(),
+                          mandateId: c.mandateId,
+                          txHash: c.txHash
+                        })}
+                      >
+                        {tr("Download receipt")}
+                      </button>
                     </td>
                   </tr>
                 ))}
