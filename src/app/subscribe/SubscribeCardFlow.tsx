@@ -247,8 +247,10 @@ export function PlanComparisonTable({
   busyPlanId,
   maxChargesMap,
   onMaxChargesChange,
-}: SubscribeCardFlowProps) {
+  metas,
+}: SubscribeCardFlowProps & { metas?: Map<string, TokenMeta> }) {
   const { t: tr, formatPeriod } = useI18n();
+  const resolvedMetas = metas ?? new Map();
 
   if (plans.length <= 2) {
     return null;
@@ -259,17 +261,17 @@ export function PlanComparisonTable({
       tabIndex={0}
       role="region"
       aria-label={tr("Plan comparison table")}
-      className="overflow-x-auto my-6 border border-zinc-200 dark:border-zinc-800 rounded-lg focus:outline-none focus:ring-2 focus:ring-sky-500"
+      className="overflow-x-auto my-6 border border-edge rounded-lg focus:outline-none focus:ring-2 focus:ring-accent"
     >
       <table className="w-full text-left border-collapse">
         <thead>
-          <tr className="border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900">
-            <th scope="col" className="p-3 font-semibold text-sm">{tr("Plan name")}</th>
-            <th scope="col" className="p-3 font-semibold text-sm text-right">{tr("Price")}</th>
-            <th scope="col" className="p-3 font-semibold text-sm">{tr("Billing period")}</th>
-            <th scope="col" className="p-3 font-semibold text-sm">{tr("Trial")}</th>
-            <th scope="col" className="p-3 font-semibold text-sm text-right">{tr("Max charges")}</th>
-            <th scope="col" className="p-3 font-semibold text-sm text-center">{tr("Action")}</th>
+          <tr className="border-b border-edge bg-fg/[0.03]">
+            <th scope="col" className="p-3 font-semibold text-sm text-fg">{tr("Plan name")}</th>
+            <th scope="col" className="p-3 font-semibold text-sm text-right text-fg">{tr("Price")}</th>
+            <th scope="col" className="p-3 font-semibold text-sm text-fg">{tr("Billing period")}</th>
+            <th scope="col" className="p-3 font-semibold text-sm text-fg">{tr("Trial")}</th>
+            <th scope="col" className="p-3 font-semibold text-sm text-right text-fg">{tr("Max charges")}</th>
+            <th scope="col" className="p-3 font-semibold text-sm text-center text-fg">{tr("Action")}</th>
           </tr>
         </thead>
         <tbody>
@@ -278,12 +280,12 @@ export function PlanComparisonTable({
             const isBusy = busyPlanId === plan.id;
 
             return (
-              <tr key={plan.id} className="border-b border-zinc-100 dark:border-zinc-800 last:border-0">
-                <td className="p-3 font-medium">
+              <tr key={plan.id} className="border-b border-edge/60 last:border-0">
+                <td className="p-3 font-medium text-fg">
                   {plan.name || `Plan #${plan.id}`}
                 </td>
-                <td className="p-3 text-right font-mono tabular-nums">
-                  <Money amount={BigInt(plan.amount)} meta={metaFor(metas, plan.token || config.contracts.token)} />
+                <td className="p-3 text-right font-mono tabular-nums text-fg">
+                  <Money amount={BigInt(plan.amount)} meta={metaFor(resolvedMetas, plan.token || config.contracts.token)} />
                 </td>
                 <td className="p-3 text-sm">
                   {formatPeriod(plan.period)}

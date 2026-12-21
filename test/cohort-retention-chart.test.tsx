@@ -15,7 +15,7 @@ describe("CohortRetentionChart", () => {
     render(<CohortRetentionChart data={cohortData} />);
     expect(screen.getByText("Nov 2026")).toBeTruthy();
     expect(screen.getByText("Dec 2026")).toBeTruthy();
-    expect(screen.getByText("100%")).toBeTruthy();
+    expect(screen.getAllByText("100%").length).toBeGreaterThan(0);
     expect(screen.getByText("85%")).toBeTruthy();
     expect(screen.getByText("70%")).toBeTruthy();
   });

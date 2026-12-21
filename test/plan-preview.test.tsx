@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect } from "vitest";
-import { render, screen, fireEvent } from "../test/utils";
+import { render, screen, fireEvent } from "@/../test/utils";
 import { PlanPreview } from "@/components/PlanPreview";
 
 describe("PlanPreview", () => {

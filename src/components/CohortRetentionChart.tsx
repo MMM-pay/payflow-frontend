@@ -13,11 +13,11 @@ interface CohortRetentionChartProps {
 }
 
 function getColor(rate: number): string {
-  if (rate >= 80) return "bg-emerald-500 text-white";
-  if (rate >= 60) return "bg-emerald-300 text-zinc-900";
-  if (rate >= 40) return "bg-amber-300 text-zinc-900";
-  if (rate >= 20) return "bg-orange-400 text-white";
-  return "bg-red-500 text-white";
+  if (rate >= 80) return "bg-emerald-600 text-white";
+  if (rate >= 60) return "bg-emerald-400 text-ink";
+  if (rate >= 40) return "bg-amber-400 text-ink";
+  if (rate >= 20) return "bg-orange-500 text-white";
+  return "bg-danger text-white";
 }
 
 export function CohortRetentionChart({ data }: CohortRetentionChartProps) {
@@ -27,10 +27,10 @@ export function CohortRetentionChart({ data }: CohortRetentionChartProps) {
   const monthsHeader = Array.from({ length: maxMonths }, (_, i) => i);
 
   return (
-    <div className="overflow-x-auto my-6 border border-zinc-200 dark:border-zinc-800 rounded-lg">
+    <div className="overflow-x-auto my-6 border border-edge rounded-lg">
       <table className="w-full text-left border-collapse text-xs">
         <thead>
-          <tr className="border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900">
+          <tr className="border-b border-edge bg-fg/[0.02]">
             <th scope="col" className="p-3 font-semibold">{tr("Signup Cohort")}</th>
             {monthsHeader.map((m) => (
               <th key={m} scope="col" className="p-3 font-semibold text-center">
@@ -41,7 +41,7 @@ export function CohortRetentionChart({ data }: CohortRetentionChartProps) {
         </thead>
         <tbody>
           {data.map((row) => (
-            <tr key={row.cohort} className="border-b border-zinc-100 dark:border-zinc-800 last:border-0">
+            <tr key={row.cohort} className="border-b border-edge/60 last:border-0">
               <td className="p-3 font-medium whitespace-nowrap">
                 {row.cohort}
               </td>
@@ -57,7 +57,7 @@ export function CohortRetentionChart({ data }: CohortRetentionChartProps) {
                         {rate}%
                       </div>
                     ) : (
-                      <span className="text-zinc-400">-</span>
+                      <span className="text-muted">-</span>
                     )}
                   </td>
                 );
