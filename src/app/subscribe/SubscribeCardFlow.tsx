@@ -15,6 +15,8 @@ import { checkChargeLimit } from "@/lib/subscribe-confirmation";
 import { TxLink } from "@/components/ui";
 
 
+
+
 export function SubscribeCardFlow({
   plan,
   metas,
@@ -239,6 +241,7 @@ interface SubscribeCardFlowProps {
   busyPlanId: number | null;
   maxChargesMap: Record<number, string>;
   onMaxChargesChange: (planId: number, value: string) => void;
+  metas?: Map<string, TokenMeta>;
 }
 
 export function PlanComparisonTable({
@@ -263,15 +266,15 @@ export function PlanComparisonTable({
       aria-label={tr("Plan comparison table")}
       className="overflow-x-auto my-6 border border-edge rounded-lg focus:outline-none focus:ring-2 focus:ring-accent"
     >
-      <table className="w-full text-left border-collapse">
+      <table className="w-full text-left border-collapse text-xs">
         <thead>
-          <tr className="border-b border-edge bg-fg/[0.03]">
-            <th scope="col" className="p-3 font-semibold text-sm text-fg">{tr("Plan name")}</th>
-            <th scope="col" className="p-3 font-semibold text-sm text-right text-fg">{tr("Price")}</th>
-            <th scope="col" className="p-3 font-semibold text-sm text-fg">{tr("Billing period")}</th>
-            <th scope="col" className="p-3 font-semibold text-sm text-fg">{tr("Trial")}</th>
-            <th scope="col" className="p-3 font-semibold text-sm text-right text-fg">{tr("Max charges")}</th>
-            <th scope="col" className="p-3 font-semibold text-sm text-center text-fg">{tr("Action")}</th>
+          <tr className="border-b border-edge bg-fg/[0.02]">
+            <th scope="col" className="p-3 font-semibold">{tr("Plan name")}</th>
+            <th scope="col" className="p-3 font-semibold">{tr("Price")}</th>
+            <th scope="col" className="p-3 font-semibold">{tr("Billing period")}</th>
+            <th scope="col" className="p-3 font-semibold">{tr("Trial")}</th>
+            <th scope="col" className="p-3 font-semibold">{tr("Max charges")}</th>
+            <th scope="col" className="p-3 font-semibold text-right">{tr("Action")}</th>
           </tr>
         </thead>
         <tbody>
@@ -281,35 +284,34 @@ export function PlanComparisonTable({
 
             return (
               <tr key={plan.id} className="border-b border-edge/60 last:border-0">
-                <td className="p-3 font-medium text-fg">
+                <td className="p-3 font-medium whitespace-nowrap">
                   {plan.name || `Plan #${plan.id}`}
                 </td>
-                <td className="p-3 text-right font-mono tabular-nums text-fg">
+                <td className="p-3 font-mono">
                   <Money amount={BigInt(plan.amount)} meta={metaFor(resolvedMetas, plan.token || config.contracts.token)} />
                 </td>
-                <td className="p-3 text-sm">
+                <td className="p-3">
                   {formatPeriod(plan.period)}
                 </td>
-                <td className="p-3 text-sm">
-                  {plan.trial ? `${plan.trial}s` : tr("None")}
+                <td className="p-3">
+                  {plan.trial_days ?? plan.trial ?? 0}
                 </td>
-                <td className="p-3 text-right">
+                <td className="p-3">
                   <input
-                    type="text"
-                    inputMode="numeric"
+                    type="number"
+                    min="0"
                     aria-label={tr("Max charges for {name}", { name: plan.name || `Plan #${plan.id}` })}
                     value={maxCharges}
                     onChange={(e) => onMaxChargesChange(plan.id, e.target.value)}
-                    placeholder={tr("Unlimited")}
-                    className="w-24 px-2 py-1 text-right text-sm border rounded bg-transparent border-zinc-300 dark:border-zinc-700"
+                    className="w-24 px-2 py-1 text-right text-sm border rounded bg-transparent border-edge"
                   />
                 </td>
-                <td className="p-3 text-center">
+                <td className="p-3 text-right">
                   <button
                     type="button"
                     disabled={isBusy || plan.active !== 1}
                     onClick={() => onSubscribe(plan, maxCharges)}
-                    className="px-3 py-1 bg-sky-600 text-white rounded text-sm hover:bg-sky-700 disabled:opacity-50"
+                    className="px-3 py-1 bg-accent text-ink rounded text-sm hover:opacity-90 disabled:opacity-50"
                   >
                     {isBusy ? tr("Subscribing...") : tr("Subscribe")}
                   </button>
