@@ -13,6 +13,7 @@ import { metaFor } from "@/lib/token";
 import type { TokenMeta } from "@/lib/format";
 import { planAvailability } from "@/lib/availability";
 import { checkChargeLimit } from "@/lib/subscribe-confirmation";
+import { TxLink } from "@/components/ui";
 
 
 export function SubscribeCardFlow({
@@ -283,13 +284,13 @@ export function PlanComparisonTable({
                   {plan.name || `Plan #${plan.id}`}
                 </td>
                 <td className="p-3 text-right font-mono tabular-nums">
-                  <Money amount={plan.amount} token={plan.token} />
+                  <Money amount={BigInt(plan.amount)} meta={metaFor(metas, plan.token || config.contracts.token)} />
                 </td>
                 <td className="p-3 text-sm">
                   {formatPeriod(plan.period)}
                 </td>
                 <td className="p-3 text-sm">
-                  {trialText ? <Badge>{trialText}</Badge> : tr("None")}
+                  {trialText ? <Badge status="info">{trialText}</Badge> : tr("None")}
                 </td>
                 <td className="p-3 text-right">
                   <input
