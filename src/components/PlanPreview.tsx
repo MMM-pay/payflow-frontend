@@ -2,10 +2,7 @@
 
 import React, { useState } from "react";
 import { useI18n } from "@/i18n/provider";
-import { Money } from "@/components/Money";
 import { metaFor, useTokenMetas } from "@/lib/token";
-import { trialSeconds } from "@/lib/trial";
-import type { TokenMeta } from "@/lib/format";
 
 interface PlanPreviewProps {
   name: string;
@@ -24,12 +21,10 @@ export function PlanPreview({
   trialDays = "0",
   maxSubscribers = "0",
 }: PlanPreviewProps) {
-  const { t: tr, formatPeriod, formatTrialLength } = useI18n();
+  const { t: tr, formatPeriod } = useI18n();
   const tokenMetas = useTokenMetas([token]);
   const meta = metaFor(tokenMetas, token);
   const [viewMode, setViewMode] = useState<"desktop" | "mobile">("desktop");
-
-  const trialSecs = trialSeconds({ trial: Number(trialDays) * 86400 } as any);
 
   return (
     <div className="rounded-lg border border-edge bg-card p-4">

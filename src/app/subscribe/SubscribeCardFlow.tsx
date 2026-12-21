@@ -4,7 +4,6 @@ import React, { useState, useEffect, useCallback } from "react";
 import { api, type ApiPlan } from "@/lib/api";
 import { useI18n } from "@/i18n/provider";
 import { Money } from "@/components/Money";
-import { Badge } from "@/components/ui";
 import { chainPlans } from "@/lib/chain";
 import { config } from "@/lib/config";
 import { payflow } from "@/lib/lazy-payflow";
@@ -249,7 +248,7 @@ export function PlanComparisonTable({
   maxChargesMap,
   onMaxChargesChange,
 }: SubscribeCardFlowProps) {
-  const { t: tr, formatPeriod, trialBadge } = useI18n();
+  const { t: tr, formatPeriod } = useI18n();
 
   if (plans.length <= 2) {
     return null;
@@ -277,7 +276,7 @@ export function PlanComparisonTable({
           {plans.map((plan) => {
             const maxCharges = maxChargesMap[plan.id] ?? "";
             const isBusy = busyPlanId === plan.id;
-            const trialText = trialBadge(plan.trial);
+
             return (
               <tr key={plan.id} className="border-b border-zinc-100 dark:border-zinc-800 last:border-0">
                 <td className="p-3 font-medium">
@@ -290,7 +289,7 @@ export function PlanComparisonTable({
                   {formatPeriod(plan.period)}
                 </td>
                 <td className="p-3 text-sm">
-                  {trialText ? <Badge status="info">{trialText}</Badge> : tr("None")}
+                  {plan.trial ? `${plan.trial}s` : tr("None")}
                 </td>
                 <td className="p-3 text-right">
                   <input
