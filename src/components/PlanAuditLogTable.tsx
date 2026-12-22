@@ -2,8 +2,9 @@
 
 import { useEffect, useState, useMemo } from "react";
 import { useI18n } from "@/i18n/provider";
-import { api, type ApiPlanAuditEntry, type ApiPlanAuditLog } from "@/lib/api";
+import { api, type ApiPlanAuditEntry } from "@/lib/api";
 import { AddressDisplay } from "./AddressDisplay";
+import { useCallback } from "react";
 import { Empty, Notice, Panel, SkeletonRows } from "./ui";
 
 type PlanAuditLogState =
@@ -30,7 +31,7 @@ export function PlanAuditLogTable({
   const numericPlanId =
     selectedPlanId !== "all" ? Number(selectedPlanId) : undefined;
 
-  useEffect(() => {
+  const loadAuditLog = useCallback(() => {
     if (!apiConfigured) {
       setState({ status: "unavailable" });
       return;
@@ -56,6 +57,10 @@ export function PlanAuditLogTable({
       live = false;
     };
   }, [apiConfigured, merchant, numericPlanId]);
+
+  useEffect(() => {
+    return loadAuditLog();
+  }, [loadAuditLog]);
 
   return (
     <Panel
@@ -168,7 +173,7 @@ export function PlanAuditLogTable({
                     {tr("Plan #{0}", { "0": entry.plan_id })}
                   </td>
                   <td className="py-2 pr-3 font-mono text-xs">
-                    <AddressDisplay address={entry.actor} />
+                    <AddressDisplay value={entry.actor} />
                   </td>
                   <td className="py-2 pr-3 font-medium">
                     {entry.change_type}

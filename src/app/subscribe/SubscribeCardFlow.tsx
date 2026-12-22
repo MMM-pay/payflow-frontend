@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import type { ApiPlan } from "@/lib/api";
 import { useI18n } from "@/i18n/provider";
 import { chainPlans } from "@/lib/chain";
@@ -154,7 +154,7 @@ export function SubscribeCardFlow({
     setSubscribeHash(null);
     try {
       const res = await api.plans();
-      const plansList = res ? res.plans : await chainPlans(address);
+      const plansList = res ? res.plans : await chainPlans(config.readSource);
       const latest = plansList.find((p) => p.id === plan.id);
       if (!latest || latest.active !== 1) {
         throw new Error(tr("This plan is no longer available."));
