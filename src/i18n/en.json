@@ -1135,5 +1135,11 @@
   "Copy connected wallet address": "Copy connected wallet address",
   "Disconnect": "Disconnect",
   "Wallet address copied": "Wallet address copied",
-  "Could not copy the wallet address": "Could not copy the wallet address"
+  "Could not copy the wallet address": "Could not copy the wallet address",
+  "All time": "All time",
+  "Range": "Range",
+  "Last 7 days": "Last 7 days",
+  "Last 30 days": "Last 30 days",
+  "Last 90 days": "Last 90 days",
+  "Net of the protocol fee, over all time.": "Net of the protocol fee, over all time."
 }

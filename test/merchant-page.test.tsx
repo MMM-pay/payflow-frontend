@@ -962,3 +962,71 @@ describe("MerchantPage plan stats", () => {
   });
 });
 });
+describe("MerchantPage revenue range selection", () => {
+  const DAY = 86_400;
+
+  function lastRevenueCall() {
+    const calls = apiMock.merchantRevenue.mock.calls;
+    return calls[calls.length - 1] as [string, { bucket?: string; from?: number; to?: number }];
+  }
+
+  it("defaults to 90 days and refetches when the range changes", async () => {
+    apiMock.merchantRevenue.mockResolvedValue({ buckets: [] });
+    render(<MerchantPage />);
+
+    const range = (await screen.findByLabelText("Range")) as HTMLSelectElement;
+    expect(range.value).toBe("90d");
+    expect(Array.from(range.options).map((o) => o.value)).toEqual(["7d", "30d", "90d", "all"]);
+
+    await waitFor(() => expect(apiMock.merchantRevenue).toHaveBeenCalled());
+    const before = Math.floor(Date.now() / 1000);
+    const first = lastRevenueCall();
+    const firstNow = first[1].to;
+    expect(first[1].bucket).toBe("day");
+    expect(first[1].from).toBe(firstNow! - 90 * DAY);
+
+    fireEvent.change(range, { target: { value: "7d" } });
+    await waitFor(() => expect(apiMock.merchantRevenue).toHaveBeenCalledTimes(2));
+    const second = lastRevenueCall();
+    expect(second[1].from).toBe(second[1].to! - 7 * DAY);
+
+    fireEvent.change(range, { target: { value: "30d" } });
+    await waitFor(() => expect(apiMock.merchantRevenue).toHaveBeenCalledTimes(3));
+    const third = lastRevenueCall();
+    expect(third[1].from).toBe(third[1].to! - 30 * DAY);
+
+    fireEvent.change(range, { target: { value: "all" } });
+    await waitFor(() => expect(apiMock.merchantRevenue).toHaveBeenCalledTimes(4));
+    const fourth = lastRevenueCall();
+    expect(fourth[1]).not.toHaveProperty("from");
+    expect(fourth[1].to).toBeGreaterThanOrEqual(before);
+  });
+
+  it("says all time in the subtitle and handles an empty result", async () => {
+    apiMock.merchantRevenue.mockResolvedValue({ buckets: [] });
+    render(<MerchantPage />);
+
+    await waitFor(() => expect(apiMock.merchantRevenue).toHaveBeenCalled());
+    fireEvent.change(await screen.findByLabelText("Range"), { target: { value: "all" } });
+    await waitFor(() => expect(apiMock.merchantRevenue).toHaveBeenCalledTimes(2));
+
+    expect(await screen.findByText("Net of the protocol fee, over all time.")).toBeTruthy();
+    expect(await screen.findByText("Nothing settled in this period")).toBeTruthy();
+  });
+
+  it("shows a loading state until the range request resolves", async () => {
+    apiMock.merchantRevenue.mockImplementation(() => new Promise(() => {}));
+    render(<MerchantPage />);
+    await waitFor(() => expect(apiMock.merchantRevenue).toHaveBeenCalled());
+    expect(screen.getAllByText(/Loading revenue/).length).toBeGreaterThan(0);
+  });
+
+  it("shows the error explanation when the stats API cannot serve the range", async () => {
+    apiMock.merchantRevenue.mockResolvedValue(null);
+    render(<MerchantPage />);
+    await waitFor(() => expect(apiMock.merchantRevenue).toHaveBeenCalled());
+    expect(
+      await screen.findByText(/Revenue history comes from the payflow indexer/),
+    ).toBeTruthy();
+  });
+});

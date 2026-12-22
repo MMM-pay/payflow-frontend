@@ -8,7 +8,7 @@ import Link from "next/link";
 import dynamic from "next/dynamic";
 import { api, checkWebhookUrl, type ApiChargeAttempt, type ApiMandate, type ApiPlan, type ApiWebhook, type MerchantSummary, type StreamEvent } from "@/lib/api";
 import { buildCsv, buildMonthlyRevenueCsv, buildSubscribersCsv, downloadCsv, exportFilename, monthlyRevenueFilename, subscribersFilename, type ChargeRow, type MonthlyRevenueRow, type SubscriberRow } from "@/lib/csv";
-import { fillBuckets, parseRevenue, type BucketSize, type RevenuePoint } from "@/lib/revenue";
+import { fillBuckets, parseRevenue, rangeDays, rangeFrom, REVENUE_RANGES, type BucketSize, type RevenuePoint, type RevenueRange } from "@/lib/revenue";
 import { parseMerchantChurn, type MerchantChurnMonth } from "@/lib/churn";
 import { endMandatesSequentially, type EndOutcome, chainMerchantMandatesPage, chainMerchantSummary, chainPlanSubscriberCount, chainPlansOf, chainUnpaidMandates, endable, mandateFunding, mergeMandates, MERCHANT_MANDATE_PAGE_SIZE, type UnpaidMandate } from "@/lib/chain";
 import { config, type ConfiguredToken } from "@/lib/config";
@@ -155,9 +155,6 @@ const PERIOD_OPTIONS = [
   { label: "Monthly", value: 2_592_000 },
   { label: "Yearly", value: 31_536_000 },
 ];
-
-/** How far back the revenue chart looks, in days. */
-const REVENUE_WINDOW_DAYS = 90;
 
 /** localStorage key for the dismissed onboarding checklist. */
 const ONBOARDING_DISMISSED_KEY = "payflow:merchant:onboarding-dismissed";
@@ -999,6 +996,7 @@ export default function MerchantPage() {
   const [exportingSubscribers, setExportingSubscribers] = useState(false);
   const [feeBps, setFeeBps] = useState<number | null>(null);
   const [bucketSize, setBucketSize] = useState<BucketSize>("day");
+  const [revenueRange, setRevenueRange] = useState<RevenueRange>("90d");
   /**
    * null while loading or when the backend cannot serve the endpoint; the
    * chart is hidden with an explanation rather than drawn as an empty box, so
@@ -1644,20 +1642,22 @@ export default function MerchantPage() {
   }, [address]);
 
   /**
-   * Revenue over time, refetched when the granularity changes.
+   * Revenue over time, refetched when the granularity or range changes.
    *
-   * 90 days covers a quarterly cycle, which is the longest window a daily
-   * series stays readable at this width; weekly covers a year in the same
-   * number of columns.
+   * 90 days covers a quarterly cycle; 7 and 30 days are shorter windows, and
+   * all time omits `from` so the stats API decides where history starts.
    */
   useEffect(() => {
     if (!address) return;
     let live = true;
     const now = Math.floor(Date.now() / 1000);
-    const from = now - REVENUE_WINDOW_DAYS * 86_400;
+    const from = rangeFrom(revenueRange, now);
+    const params: { bucket: string; from?: number; to: number } = { bucket: bucketSize, to: now };
+    if (from !== undefined) params.from = from;
     setRevenueUnavailable(false);
+    setRevenue(null);
     void api
-      .merchantRevenue(address, { bucket: bucketSize, from, to: now })
+      .merchantRevenue(address, params)
       .then((body) => {
         if (!live) return;
         const parsed = parseRevenue(body);
@@ -1666,15 +1666,21 @@ export default function MerchantPage() {
           setRevenue(null);
           return;
         }
-        setRevenue(fillBuckets(parsed, bucketSize, from, now));
+        // An all-time series starts at its first real bucket; an empty one
+        // stays empty rather than inventing a span from 1970.
+        const start = from ?? parsed[0]?.start ?? now;
+        setRevenue(fillBuckets(parsed, bucketSize, start, now));
       })
       .catch(() => {
-        if (live) setRevenueUnavailable(true);
+        if (live) {
+          setRevenueUnavailable(true);
+          setRevenue(null);
+        }
       });
     return () => {
       live = false;
     };
-  }, [address, bucketSize]);
+  }, [address, bucketSize, revenueRange]);
 
   const firstPlan = plans?.[0];
   const firstPlanId = firstPlan?.id;
@@ -2020,6 +2026,8 @@ export default function MerchantPage() {
     }
   }
 
+  const revenueRangeDays = rangeDays(revenueRange);
+
   if (!address) {
     return (
       <div className="space-y-6">
@@ -2084,9 +2092,28 @@ export default function MerchantPage() {
 
       <Panel
         title={tr("Revenue over time")}
-        subtitle={tr("Net of the protocol fee, over the last {0} days.", { "0": REVENUE_WINDOW_DAYS })}
+        subtitle={
+          revenueRangeDays === null
+            ? tr("Net of the protocol fee, over all time.")
+            : tr("Net of the protocol fee, over the last {0} days.", { "0": revenueRangeDays })
+        }
         actions={
-          revenue !== null ? (
+          <div className="flex flex-wrap items-end gap-3">
+            <label htmlFor="revenue-range" className="flex items-center gap-2 text-sm text-muted">
+              <span className="sr-only sm:not-sr-only">{tr("Range")}</span>
+              <select
+                id="revenue-range"
+                className="input w-auto py-1"
+                value={revenueRange}
+                onChange={(e) => setRevenueRange(e.target.value as RevenueRange)}
+              >
+                {REVENUE_RANGES.map((range) => (
+                  <option key={range} value={range}>
+                    {range === "7d" ? tr("Last 7 days") : range === "30d" ? tr("Last 30 days") : range === "90d" ? tr("Last 90 days") : tr("All time")}
+                  </option>
+                ))}
+              </select>
+            </label>
             <label htmlFor="revenue-bucket" className="flex items-center gap-2 text-sm text-muted">
               <span className="sr-only sm:not-sr-only">{tr("Group by")}</span>
               <select
@@ -2099,7 +2126,7 @@ export default function MerchantPage() {
                 <option value="week">{tr("Week")}</option>
               </select>
             </label>
-          ) : undefined
+          </div>
         }
       >
         {revenueUnavailable ? (

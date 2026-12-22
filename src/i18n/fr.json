@@ -1135,5 +1135,11 @@
   "Copy connected wallet address": "Copier l’adresse du portefeuille connecté",
   "Disconnect": "Déconnecter",
   "Wallet address copied": "Adresse du portefeuille copiée",
-  "Could not copy the wallet address": "Impossible de copier l’adresse du portefeuille"
+  "Could not copy the wallet address": "Impossible de copier l’adresse du portefeuille",
+  "All time": "Depuis le début",
+  "Range": "Période",
+  "Last 7 days": "7 derniers jours",
+  "Last 30 days": "30 derniers jours",
+  "Last 90 days": "90 derniers jours",
+  "Net of the protocol fee, over all time.": "Après déduction des frais du protocole, depuis le début."
 }
