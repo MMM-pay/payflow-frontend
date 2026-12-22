@@ -23,7 +23,7 @@ vi.mock("@/lib/token", () => ({
   useTokenMetas: () => new Map(),
   metaFor: () => ({ symbol: "XLM", decimals: 7 }),
 }));
-vi.mock("@/lib/toml", () => ({ useOrgName: () => null }));
+vi.mock("@/lib/toml", () => ({ useOrgName: () => null, useOrgMeta: () => ({ name: null, url: null, urlText: null }) }));
 
 function makePlan(id: number, name: string, amount: string, period: number): ApiPlan {
   return {
