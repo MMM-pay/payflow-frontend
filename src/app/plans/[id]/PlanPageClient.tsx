@@ -16,7 +16,8 @@ import { payflow } from "@/lib/lazy-payflow";
 import { useWallet } from "@/lib/wallet";
 
 import { AddressDisplay } from "@/components/AddressDisplay";
-import { AddressLink, Badge, Empty, Notice, Panel, SkeletonPlanDetail, TimeAgo, TxLink } from "@/components/ui";
+import { PayoutAddress } from "@/components/PayoutAddress";
+import { Badge, Empty, Notice, Panel, SkeletonPlanDetail, TimeAgo, TxLink } from "@/components/ui";
 import { Money } from "@/components/Money";
 import { InfoTip } from "@/components/Tooltip";
 import { cursorPage, TABLE_PAGE_SIZE } from "@/lib/pagination";
@@ -232,8 +233,10 @@ export function PlanPageClient({ planId }: PlanPageClientProps) {
             <div className="text-sm text-muted">{formatPeriod(plan.period)}</div>
           </div>
           <div>
-            <span className="label">{tr("Merchant")}</span>
-            <AddressLink value={plan.merchant} />
+            <span className="label">{tr("Payout address")}</span>
+            <div className="text-sm text-muted">
+              <PayoutAddress value={plan.merchant} />
+            </div>
           </div>
           <div>
             <span className="label">{tr("Status")}</span>

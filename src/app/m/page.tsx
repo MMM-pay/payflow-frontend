@@ -26,6 +26,7 @@ import {
   TxLink,
 } from "@/components/ui";
 import { Money } from "@/components/Money";
+import { PayoutAddress } from "@/components/PayoutAddress";
 
 /**
  * The public catalogue a merchant can link to: `/m/?address=G…` lists that
@@ -207,6 +208,10 @@ function MerchantCatalogue() {
                   <div className="flex items-center justify-between gap-2 text-sm">
                     <span className="text-muted">{tr("Merchant")}</span>
                     <AddressLink value={plan.merchant} />
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+                    <span className="text-muted">{tr("Payout address")}</span>
+                    <PayoutAddress value={plan.merchant} />
                   </div>
 
                   <div>
