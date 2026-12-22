@@ -1,12 +1,11 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
-import { useI18n } from "@/i18n/provider";
+import React, { useState, useEffect, useCallback } from "react";
 import { api, type ApiPlan } from "@/lib/api";
+import { useI18n } from "@/i18n/provider";
+import { Money } from "@/components/Money";
 import { chainPlans } from "@/lib/chain";
 import { config } from "@/lib/config";
-// The SDK-backed contract module loads on demand, so the Stellar SDK
-// stays out of this route's first-load bundle.
 import { payflow } from "@/lib/lazy-payflow";
 import { useWallet } from "@/lib/wallet";
 import { metaFor } from "@/lib/token";
@@ -14,7 +13,9 @@ import type { TokenMeta } from "@/lib/format";
 import { planAvailability } from "@/lib/availability";
 import { checkChargeLimit } from "@/lib/subscribe-confirmation";
 import { TxLink } from "@/components/ui";
-import { Money } from "@/components/Money";
+
+
+
 
 export function SubscribeCardFlow({
   plan,
@@ -231,6 +232,95 @@ export function SubscribeCardFlow({
           </button>
         )}
       </div>
+    </div>
+  );
+}
+interface SubscribeCardFlowProps {
+  plans: ApiPlan[];
+  onSubscribe: (plan: ApiPlan, maxCharges: string) => void;
+  busyPlanId: number | null;
+  maxChargesMap: Record<number, string>;
+  onMaxChargesChange: (planId: number, value: string) => void;
+  metas?: Map<string, TokenMeta>;
+}
+
+export function PlanComparisonTable({
+  plans,
+  onSubscribe,
+  busyPlanId,
+  maxChargesMap,
+  onMaxChargesChange,
+  metas,
+}: SubscribeCardFlowProps & { metas?: Map<string, TokenMeta> }) {
+  const { t: tr, formatPeriod } = useI18n();
+  const resolvedMetas = metas ?? new Map();
+
+  if (plans.length <= 2) {
+    return null;
+  }
+
+  return (
+    <div
+      tabIndex={0}
+      role="region"
+      aria-label={tr("Plan comparison table")}
+      className="overflow-x-auto my-6 border border-edge rounded-lg focus:outline-none focus:ring-2 focus:ring-accent"
+    >
+      <table className="w-full text-left border-collapse text-xs">
+        <thead>
+          <tr className="border-b border-edge bg-fg/[0.02]">
+            <th scope="col" className="p-3 font-semibold">{tr("Plan name")}</th>
+            <th scope="col" className="p-3 font-semibold">{tr("Price")}</th>
+            <th scope="col" className="p-3 font-semibold">{tr("Billing period")}</th>
+            <th scope="col" className="p-3 font-semibold">{tr("Trial")}</th>
+            <th scope="col" className="p-3 font-semibold">{tr("Max charges")}</th>
+            <th scope="col" className="p-3 font-semibold text-right">{tr("Action")}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {plans.map((plan) => {
+            const maxCharges = maxChargesMap[plan.id] ?? "";
+            const isBusy = busyPlanId === plan.id;
+
+            return (
+              <tr key={plan.id} className="border-b border-edge/60 last:border-0">
+                <td className="p-3 font-medium whitespace-nowrap">
+                  {plan.name || `Plan #${plan.id}`}
+                </td>
+                <td className="p-3 font-mono">
+                  <Money amount={BigInt(plan.amount)} meta={metaFor(resolvedMetas, plan.token || config.contracts.token)} />
+                </td>
+                <td className="p-3">
+                  {formatPeriod(plan.period)}
+                </td>
+                <td className="p-3">
+                  {plan.trial_days ?? plan.trial ?? 0}
+                </td>
+                <td className="p-3">
+                  <input
+                    type="number"
+                    min="0"
+                    aria-label={tr("Max charges for {name}", { name: plan.name || `Plan #${plan.id}` })}
+                    value={maxCharges}
+                    onChange={(e) => onMaxChargesChange(plan.id, e.target.value)}
+                    className="w-24 px-2 py-1 text-right text-sm border rounded bg-transparent border-edge"
+                  />
+                </td>
+                <td className="p-3 text-right">
+                  <button
+                    type="button"
+                    disabled={isBusy || plan.active !== 1}
+                    onClick={() => onSubscribe(plan, maxCharges)}
+                    className="px-3 py-1 bg-accent text-ink rounded text-sm hover:opacity-90 disabled:opacity-50"
+                  >
+                    {isBusy ? tr("Subscribing...") : tr("Subscribe")}
+                  </button>
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
     </div>
   );
 }
