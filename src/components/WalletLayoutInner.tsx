@@ -7,7 +7,7 @@ import { useRouter } from "next/navigation";
 import { LanguagePicker } from "@/i18n/LanguagePicker";
 
 import { usePathname } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ComponentType } from "react";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { WalletButton } from "@/components/WalletButton";
 import { PersistentWarningBanner } from "@/components/PersistentWarningBanner";
@@ -117,6 +117,31 @@ function NetworkSwitcher({
  * works inside a client component. `src/app/layout.tsx` stays a server
  * component so it can keep exporting `metadata`.
  */
+/**
+ * Web Vitals report in development logs and to an explicitly configured
+ * endpoint only. The reporter loads lazily so the default production build
+ * ships no reporter code and requests no extra chunk.
+ */
+function WebVitals() {
+  const enabled =
+    process.env.NODE_ENV === "development" ||
+    Boolean(process.env.NEXT_PUBLIC_TELEMETRY_URL?.trim());
+  const [Reporter, setReporter] = useState<ComponentType | null>(null);
+
+  useEffect(() => {
+    if (!enabled) return;
+    let live = true;
+    void import("@/components/WebVitalsReporter").then((module) => {
+      if (live) setReporter(() => module.WebVitalsReporter);
+    });
+    return () => {
+      live = false;
+    };
+  }, [enabled]);
+
+  return Reporter ? <Reporter /> : null;
+}
+
 export function WalletLayoutInner({ children }: { children: React.ReactNode }) {
   const { t: tr } = useI18n();
   const { networkMismatch, walletNetwork, address, walletId, locked } = useWallet();
@@ -203,6 +228,7 @@ export function WalletLayoutInner({ children }: { children: React.ReactNode }) {
 
   return (
     <>
+      <WebVitals />
       <PersistentWarningBanner networkId={network.id} />
       {address && (networkMismatch || !walletNetwork) && (
         <div className="mx-auto max-w-5xl px-5 pt-4 print:hidden">

@@ -1,15 +1,15 @@
 {
-  "//": "First-load JS budgets in kB (gzip), enforced by scripts/check-js-budget.mjs over out/**/index.html. Re-measured after wallet reconnect, reduced-data deferral, full French catalogue, German catalogue, wallet action safeguards, and pagination: / 288.2, /account 306.7, /m 288.0, /mandates 290.0, /merchant 313.2, /plans/* 288.3, /receipt 291.2, /status 283.4, /subscribe 298.8, not-found 280.5. Budgets keep roughly 5-10% headroom.",
-  "default": 290,
+  "//": "First-load JS budgets in kB (gzip), enforced by scripts/check-js-budget.mjs over out/**/index.html. Re-measured after the Spanish catalogue and the lazy, opt-in Web Vitals reporter: / 322.3, /account 343.2, /m 322.2, /mandates 325.4, /merchant 351.8, /plans/* 324.2, /receipt 324.2, /status 317.5, /subscribe 333.1, not-found 314.5. Budgets keep roughly 2-5% headroom.",
+  "default": 320,
   "routes": {
-    "/": 300,
-    "/account": 320,
-    "/m": 300,
-    "/mandates": 305,
-    "/merchant": 330,
-    "/plans": 300,
-    "/receipt": 305,
-    "/status": 295,
-    "/subscribe": 315
+    "/": 330,
+    "/account": 350,
+    "/m": 330,
+    "/mandates": 330,
+    "/merchant": 360,
+    "/plans": 330,
+    "/receipt": 330,
+    "/status": 325,
+    "/subscribe": 340
   }
 }
