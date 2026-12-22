@@ -4,7 +4,7 @@ import { Component, Fragment } from "react";
 import type { ReactNode, ErrorInfo } from "react";
 import { useI18n } from "@/i18n/provider";
 
-export function SectionErrorRecovery({
+function SectionErrorRecovery({
   detail,
   onRetry,
 }: {

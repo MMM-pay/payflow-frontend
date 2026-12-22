@@ -1135,5 +1135,18 @@
   "Copy connected wallet address": "Copier l’adresse du portefeuille connecté",
   "Disconnect": "Déconnecter",
   "Wallet address copied": "Adresse du portefeuille copiée",
-  "Could not copy the wallet address": "Impossible de copier l’adresse du portefeuille"
+  "Could not copy the wallet address": "Impossible de copier l’adresse du portefeuille",
+  "Plan comparison table": "Tableau comparatif des offres",
+  "Trial": "Essai",
+  "Max charges": "Prélèvements max.",
+  "Action": "Action",
+  "Max charges for {name}": "Prélèvements max. pour {name}",
+  "Subscribing...": "Abonnement en cours...",
+  "Signup Cohort": "Cohorte d’inscription",
+  "Month {0}": "Mois {0}",
+  "Live Preview": "Aperçu en direct",
+  "Desktop": "Ordinateur",
+  "Mobile": "Mobile",
+  "Plan subscribe page live preview": "Aperçu en direct de la page d’abonnement à l’offre",
+  "We couldn't load this section.": "Nous n’avons pas pu charger cette section."
 }
