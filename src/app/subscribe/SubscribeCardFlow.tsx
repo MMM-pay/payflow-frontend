@@ -294,7 +294,7 @@ export function PlanComparisonTable({
                   {formatPeriod(plan.period)}
                 </td>
                 <td className="p-3">
-                  {plan.trial_days ?? plan.trial ?? 0}
+                  {plan.trial ? Math.round(plan.trial / 86400) : 0}
                 </td>
                 <td className="p-3">
                   <input

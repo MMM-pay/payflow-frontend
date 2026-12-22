@@ -1,7 +1,9 @@
 // @vitest-environment jsdom
-import { describe, it, expect } from "vitest";
-import { render, screen, fireEvent } from "../test/utils";
+import { afterEach, describe, it, expect } from "vitest";
+import { cleanup, render, screen, fireEvent } from "@testing-library/react";
 import { PlanPreview } from "@/components/PlanPreview";
+
+afterEach(cleanup);
 
 describe("PlanPreview", () => {
   it("renders plan details and supports mobile/desktop toggles", () => {
