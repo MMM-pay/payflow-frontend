@@ -15,6 +15,36 @@ import { TxLink } from "@/components/ui";
 import { Money } from "@/components/Money";
 
 
+export interface SubscribeDraft {
+  planId: number;
+  depositAmount: string;
+  referralCode: string;
+}
+
+export function getSubscribeDraft(planId: number): SubscribeDraft | null {
+  if (typeof sessionStorage === "undefined") return null;
+  try {
+    const raw = sessionStorage.getItem(`payflow_subscribe_draft_${planId}`);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveSubscribeDraft(draft: SubscribeDraft): void {
+  if (typeof sessionStorage === "undefined") return;
+  try {
+    sessionStorage.setItem(`payflow_subscribe_draft_${draft.planId}`, JSON.stringify(draft));
+  } catch {}
+}
+
+export function clearSubscribeDraft(planId: number): void {
+  if (typeof sessionStorage === "undefined") return;
+  try {
+    sessionStorage.removeItem(`payflow_subscribe_draft_${planId}`);
+  } catch {}
+}
+
 export function SubscribeCardFlow({
   plan,
   metas,

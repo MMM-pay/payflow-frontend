@@ -568,6 +568,8 @@ export const api = {
   },
   vaultHistory: (address: string) =>
     get<{ events: ApiVaultEvent[] }>(`/api/vaults/${address}/history`),
+  balanceHistory: (address: string) =>
+    get<{ history: ApiBalanceHistoryEntry[] }>(`/vault/${address}/history`),
   merchantSummary: (address: string) =>
     get<MerchantSummary>(`/api/merchants/${address}/summary`),
   /**

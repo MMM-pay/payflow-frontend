@@ -6,6 +6,17 @@ import {
 } from "@/app/subscribe/SubscribeCardFlow";
 
 describe("subscribe draft storage", () => {
+  beforeAll(() => {
+    if (typeof sessionStorage === "undefined") {
+      const store = new Map<string, string>();
+      (globalThis as any).sessionStorage = {
+        getItem: (key: string) => store.get(key) || null,
+        setItem: (key: string, value: string) => store.set(key, value),
+        removeItem: (key: string) => store.delete(key),
+        clear: () => store.clear(),
+      };
+    }
+  });
   beforeEach(() => {
     sessionStorage.clear();
   });

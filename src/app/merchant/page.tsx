@@ -139,7 +139,7 @@ const WebhookDeliveryHistory = dynamic(
 );
 
 const PlanAuditLog = dynamic(
-  () => import("@/components/PlanAuditLog").then((module) => module.PlanAuditLog),
+  () => import("@/components/PlanAuditLogTable").then((module) => module.PlanAuditLogTable),
   { ssr: false, loading: () => <SkeletonRows rows={2} label="Loading audit log" /> },
 );
 
