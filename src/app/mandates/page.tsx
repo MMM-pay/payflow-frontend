@@ -13,7 +13,7 @@ import { mandateIsPastDue, mandatePastDueUntil, mandateStatus, type Plan } from 
 // stays out of this route's first-load bundle.
 import { payflow } from "@/lib/lazy-payflow";
 import { useWallet } from "@/lib/wallet";
-import { fromStroops } from "@/lib/format";
+
 import { metaFor, useTokenMetas } from "@/lib/token";
 import { discountBps, discountedAmount, remainingDiscountCharges } from "@/lib/discount";
 import {
@@ -47,7 +47,7 @@ import { cursorPage, TABLE_PAGE_SIZE } from "@/lib/pagination";
 import { Money } from "@/components/Money";
 
 function MandateDetailsInner() {
-  const { t: tr, formatPeriod, formatAmount, translateMessage, formatTokenValue, formatNumber } = useI18n();
+  const { t: tr, formatPeriod, translateMessage, formatNumber } = useI18n();
   const searchParams = useSearchParams();
   const idParam = searchParams?.get("id");
   const mandateId =
