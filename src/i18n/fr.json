@@ -1135,5 +1135,20 @@
   "Copy connected wallet address": "Copier l’adresse du portefeuille connecté",
   "Disconnect": "Déconnecter",
   "Wallet address copied": "Adresse du portefeuille copiée",
-  "Could not copy the wallet address": "Impossible de copier l’adresse du portefeuille"
+  "Could not copy the wallet address": "Impossible de copier l’adresse du portefeuille",
+  "about {0} {1}": "environ {0} {1}",
+  "year": "an",
+  "years": "ans",
+  "hour": "heure",
+  "hours": "heures",
+  "minute": "minute",
+  "minutes": "minutes",
+  "second": "seconde",
+  "seconds": "secondes",
+  "Covers {0}": "Couvre {0}",
+  "This deposit does not cover a full period plus fees. Add at least {0} {1}.": "Ce dépôt ne couvre pas une période complète plus les frais. Ajoutez au moins {0} {1}.",
+  "This deposit does not cover {0} full periods plus fees. Add at least {1} {2}.": "Ce dépôt ne couvre pas {0} périodes complètes plus les frais. Ajoutez au moins {1} {2}.",
+  "What's new": "Nouveautés",
+  "Version {0}": "Version {0}",
+  "No details for this release.": "Aucun détail pour cette version."
 }

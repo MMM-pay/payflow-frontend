@@ -958,6 +958,8 @@ function SubscribeInner() {
                                 planAmount={plan.amount}
                                 decimals={meta.decimals}
                                 symbol={meta.symbol}
+                                periodSeconds={plan.period}
+                                feeBps={feeBps}
                                 busy={depositBusy === plan.id}
                                 disabled={depositBusy !== null || !address || networkMismatch}
                                 onDeposit={(amount) => depositFor(plan, amount)}
@@ -1060,11 +1062,29 @@ function SubscribeInner() {
               <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
                 <dt className="text-muted">{tr("First charge")}</dt>
                 <dd>
-                  {confirmation.firstChargeDueNow
-                    ? tr("Due now")
-                    : `${formatDate(confirmation.firstChargeAt)} (${formatWhen(confirmation.firstChargeAt)})`}
+                  <span>
+                    {confirmation.firstChargeDueNow
+                      ? tr("Due now")
+                      : `${formatDate(confirmation.firstChargeAt)} (${formatWhen(confirmation.firstChargeAt)})`}
+                  </span>
+                  <span className="ms-2 text-muted">
+                    · {formatAmount(confirmation.firstChargeAmount, pendingMeta)}
+                  </span>
                 </dd>
               </div>
+              {confirmation.nextChargeAt !== null && confirmation.nextChargeAmount !== null && (
+                <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+                  <dt className="text-muted">{tr("Next charge")}</dt>
+                  <dd>
+                    <time dateTime={new Date(confirmation.nextChargeAt * 1000).toISOString()}>
+                      {formatDate(confirmation.nextChargeAt)} ({formatWhen(confirmation.nextChargeAt)})
+                    </time>
+                    <span className="ms-2 text-muted">
+                      · {formatAmount(confirmation.nextChargeAmount, pendingMeta)}
+                    </span>
+                  </dd>
+                </div>
+              )}
               {confirmation.lastChargeAt !== null && (
                 <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
                   <dt className="text-muted">{tr("Final charge")}</dt>

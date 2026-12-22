@@ -112,6 +112,10 @@ describe("subscribe confirmation: gating the signature", () => {
     expect(inside.getByText("No limit — charges continue until you cancel.")).toBeTruthy();
     expect(inside.getByText(/Cancel any time from your account page/)).toBeTruthy();
     expect(inside.getByText(/A mandate is a standing permission/)).toBeTruthy();
+    // The first and next charge both carry the plan amount and a date.
+    expect(inside.getByText("Next charge")).toBeTruthy();
+    expect(inside.getAllByText(/5 XLM/).length).toBeGreaterThanOrEqual(2);
+    expect(inside.getByText(/\d+ \w{3} \d{4}/)).toBeTruthy();
     // The fee is read from the contract as basis points; 1% of 5 XLM is 0.05 XLM.
     // It resolves after the dialog opens, so the row starts on "Checking…".
     await waitFor(() => {
@@ -161,6 +165,7 @@ describe("subscribe confirmation: gating the signature", () => {
     const inside = within(openDialog(button));
     expect(inside.getByText(/its only charge is due/)).toBeTruthy();
     expect(inside.getByText(/there is nothing left to cancel/)).toBeTruthy();
+    expect(inside.queryByText("Next charge")).toBeNull();
   });
 
   it("signs only after the confirmation is accepted, with the cap it showed", async () => {

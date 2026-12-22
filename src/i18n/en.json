@@ -1135,5 +1135,20 @@
   "Copy connected wallet address": "Copy connected wallet address",
   "Disconnect": "Disconnect",
   "Wallet address copied": "Wallet address copied",
-  "Could not copy the wallet address": "Could not copy the wallet address"
+  "Could not copy the wallet address": "Could not copy the wallet address",
+  "about {0} {1}": "about {0} {1}",
+  "year": "year",
+  "years": "years",
+  "hour": "hour",
+  "hours": "hours",
+  "minute": "minute",
+  "minutes": "minutes",
+  "second": "second",
+  "seconds": "seconds",
+  "Covers {0}": "Covers {0}",
+  "This deposit does not cover a full period plus fees. Add at least {0} {1}.": "This deposit does not cover a full period plus fees. Add at least {0} {1}.",
+  "This deposit does not cover {0} full periods plus fees. Add at least {1} {2}.": "This deposit does not cover {0} full periods plus fees. Add at least {1} {2}.",
+  "What's new": "What's new",
+  "Version {0}": "Version {0}",
+  "No details for this release.": "No details for this release."
 }
