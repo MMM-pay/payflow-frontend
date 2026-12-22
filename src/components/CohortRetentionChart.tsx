@@ -13,10 +13,10 @@ interface CohortRetentionChartProps {
 }
 
 function getColor(rate: number): string {
-  if (rate >= 80) return "bg-emerald-600 text-white";
-  if (rate >= 60) return "bg-emerald-400 text-ink";
-  if (rate >= 40) return "bg-amber-400 text-ink";
-  if (rate >= 20) return "bg-orange-500 text-white";
+  if (rate >= 80) return "bg-accent text-white";
+  if (rate >= 60) return "bg-accent/80 text-white";
+  if (rate >= 40) return "bg-warn/40 text-fg";
+  if (rate >= 20) return "bg-warn text-fg";
   return "bg-danger text-white";
 }
 
