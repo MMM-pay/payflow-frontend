@@ -29,13 +29,14 @@ import { useNetwork } from "@/lib/network";
 import { useReducedData } from "@/lib/useReducedData";
 import { useWallet } from "@/lib/wallet";
 import { copyToClipboard } from "@/lib/clipboard";
+import { routes } from "@/lib/routes";
 
 const NAV = [
-  { href: "/", label: "Overview" },
-  { href: "/subscribe", label: "Subscribe" },
-  { href: "/account", label: "My account" },
-  { href: "/merchant", label: "Merchant" },
-  { href: "/status", label: "Status" },
+  { href: routes.home(), label: "Overview" },
+  { href: routes.subscribe(), label: "Subscribe" },
+  { href: routes.account(), label: "My account" },
+  { href: routes.merchant(), label: "Merchant" },
+  { href: routes.status(), label: "Status" },
 ];
 
 function isCurrent(pathname: string, href: string): boolean {

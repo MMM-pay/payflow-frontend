@@ -9,6 +9,7 @@ import { AddressLink, Notice, Skeleton, TxLink } from "@/components/ui";
 import { Money } from "@/components/Money";
 import { copyToClipboard } from "@/lib/clipboard";
 import { downloadReceipt, loadReceipt, parseReceiptParams, receiptShareUrl, type ReceiptData } from "@/lib/receipt";
+import { routes } from "@/lib/routes";
 
 function ReceiptSkeleton() {
   const { t: tr } = useI18n();
@@ -86,7 +87,7 @@ function ReceiptContent() {
       <div className="mx-auto max-w-2xl space-y-6 py-6">
         <div className="flex items-center justify-between print:hidden">
           <Link
-            href="/"
+            href={routes.home()}
             className="text-sm text-muted transition hover:text-fg focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
           >{tr("← Back to overview")}</Link>
         </div>
@@ -118,7 +119,7 @@ function ReceiptContent() {
       {/* Action controls (screen only) */}
       <div className="flex flex-wrap items-center justify-between gap-3 print:hidden">
         <Link
-          href="/"
+          href={routes.home()}
           className="text-sm text-muted transition hover:text-fg focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
         >{tr("← Back to overview")}</Link>
         <div className="flex flex-wrap items-center gap-2">

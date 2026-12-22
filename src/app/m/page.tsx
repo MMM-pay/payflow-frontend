@@ -26,6 +26,7 @@ import {
   TxLink,
 } from "@/components/ui";
 import { Money } from "@/components/Money";
+import { routes } from "@/lib/routes";
 
 /**
  * The public catalogue a merchant can link to: `/m/?address=G…` lists that
@@ -66,9 +67,9 @@ function MerchantCatalogue() {
     (planId?: number) => {
       try {
         if (router && typeof router.prefetch === "function") {
-          router.prefetch("/subscribe");
+          router.prefetch(routes.subscribe());
           if (planId != null) {
-            router.prefetch(`/subscribe/?plan=${planId}`);
+            router.prefetch(routes.subscribe(planId));
           }
         }
       } catch {
@@ -166,7 +167,7 @@ function MerchantCatalogue() {
           <MerchantAccount value={merchant} />
         </h1>
         <p className="mt-1 text-sm text-muted">{tr("Plans published by this merchant. Subscribing opens a mandate; fund your vault on the")}{" "}
-          <Link href="/account" className="text-accent hover:underline">{tr("account page")}</Link>{" "}{tr("or charges will fail for lack of balance.")}</p>
+          <Link href={routes.account()} className="text-accent hover:underline">{tr("account page")}</Link>{" "}{tr("or charges will fail for lack of balance.")}</p>
       </div>
 
       {direct && (
