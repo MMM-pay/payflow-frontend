@@ -1,12 +1,10 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect } from "react";
+import type { ApiPlan } from "@/lib/api";
 import { useI18n } from "@/i18n/provider";
-import { api, type ApiPlan } from "@/lib/api";
 import { chainPlans } from "@/lib/chain";
 import { config } from "@/lib/config";
-// The SDK-backed contract module loads on demand, so the Stellar SDK
-// stays out of this route's first-load bundle.
 import { payflow } from "@/lib/lazy-payflow";
 import { useWallet } from "@/lib/wallet";
 import { metaFor } from "@/lib/token";
@@ -15,6 +13,7 @@ import { planAvailability } from "@/lib/availability";
 import { checkChargeLimit } from "@/lib/subscribe-confirmation";
 import { TxLink } from "@/components/ui";
 import { Money } from "@/components/Money";
+
 
 export function SubscribeCardFlow({
   plan,
@@ -30,7 +29,14 @@ export function SubscribeCardFlow({
 
   const [vaultBalance, setVaultBalance] = useState<bigint | null>(null);
   const [loadingBalance, setLoadingBalance] = useState(false);
-  const [maxChargesInput, setMaxChargesInput] = useState("");
+  const [maxChargesInput, setMaxChargesInput] = useState(() => {
+    const draft = getSubscribeDraft(plan.id);
+    return draft ? draft.depositAmount : "";
+  });
+  const [referralCodeInput, setReferralCodeInput] = useState(() => {
+    const draft = getSubscribeDraft(plan.id);
+    return draft ? draft.referralCode : "";
+  });
   const [busyStep, setBusyStep] = useState<"deposit" | "subscribe" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [depositHash, setDepositHash] = useState<string | null>(null);
@@ -62,6 +68,16 @@ export function SubscribeCardFlow({
   useEffect(() => {
     void loadBalance();
   }, [loadBalance]);
+
+  useEffect(() => {
+    if (maxChargesInput || referralCodeInput) {
+      saveSubscribeDraft({
+        planId: plan.id,
+        depositAmount: maxChargesInput,
+        referralCode: referralCodeInput,
+      });
+    }
+  }, [plan.id, maxChargesInput, referralCodeInput]);
 
   const isFunded = vaultBalance !== null && vaultBalance >= amountBig;
 
@@ -120,6 +136,7 @@ export function SubscribeCardFlow({
         limit
       );
       setSubscribeHash(hash);
+      clearSubscribeDraft(plan.id);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -233,4 +250,51 @@ export function SubscribeCardFlow({
       </div>
     </div>
   );
+}
+const SESSION_STORAGE_KEY_PREFIX = "payflow_subscribe_draft_";
+
+export interface SubscribeDraft {
+  planId: number;
+  depositAmount: string;
+  referralCode: string;
+}
+
+export function getSubscribeDraft(planId: number): SubscribeDraft | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = sessionStorage.getItem(`${SESSION_STORAGE_KEY_PREFIX}${planId}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<SubscribeDraft>;
+    return {
+      planId,
+      depositAmount: typeof parsed.depositAmount === "string" ? parsed.depositAmount : "",
+      referralCode: typeof parsed.referralCode === "string" ? parsed.referralCode : "",
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function saveSubscribeDraft(draft: SubscribeDraft): void {
+  if (typeof window === "undefined") return;
+  try {
+    sessionStorage.setItem(
+      `${SESSION_STORAGE_KEY_PREFIX}${draft.planId}`,
+      JSON.stringify({
+        depositAmount: draft.depositAmount,
+        referralCode: draft.referralCode,
+      }),
+    );
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function clearSubscribeDraft(planId: number): void {
+  if (typeof window === "undefined") return;
+  try {
+    sessionStorage.removeItem(`${SESSION_STORAGE_KEY_PREFIX}${planId}`);
+  } catch {
+    // ignore storage errors
+  }
 }
