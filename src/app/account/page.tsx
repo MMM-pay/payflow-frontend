@@ -7,9 +7,6 @@ import { useI18n } from "@/i18n/provider";
 import { lazy, Suspense, startTransition, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-// `/base` is the SDK without the RPC client or transaction builder: StrKey is
-// a self-contained checksum helper, so importing it must not cost a bundle.
-import { StrKey } from "@stellar/stellar-sdk/base";
 import { api, type ApiMandate, type ApiVaultEvent, type StreamEvent } from "@/lib/api";
 import { buildUpcomingChargesCalendar, CALENDAR_FILENAME } from "@/lib/calendar";
 import {
@@ -46,7 +43,7 @@ const DEFAULT_TOKENS: readonly ConfiguredToken[] = [
   },
 ];
 import { nextChargeAmount, remainingDiscountCharges } from "@/lib/discount";
-import { mandateIsPastDue, mandatePastDueUntil, mandatePauseUntil, mandateSupportsSpendLimit, validateRecipient } from "@/lib/payflow-core";
+import { mandateIsPastDue, mandatePastDueUntil, mandatePauseUntil, mandateSupportsSpendLimit } from "@/lib/payflow-core";
 // The SDK-backed contract module loads on demand, so the Stellar SDK
 // stays out of this route's first-load bundle.
 import { loadPayflow, payflow, server } from "@/lib/lazy-payflow";
@@ -82,7 +79,9 @@ import {
   resumeDate,
   shortAddress,
   maxDeposit,
+  parseStellarAddress,
 } from "@/lib/format";
+import { useAddressResolution } from "@/lib/useAddressResolution";
 import { buildChargeSchedule, chargeShortfall } from "@/lib/schedule";
 import { computeVaultRunway } from "@/lib/runway";
 
@@ -263,10 +262,10 @@ function AccountInner() {
   const { checkAmount, t: tr, formatDate, parseAmount, formatAmount, formatPeriod, translateMessage, describeTrialEnd, discountBadge, formatTokenValue, formatNumber, localeTag } = useI18n();
   const searchParams = useSearchParams();
   const paramAddress = searchParams?.get("address");
+  // A `?address=` may be a plain `G…` or a muxed `M…` address; pages always
+  // read the base account because contracts only understand `G…`.
   const targetAddress =
-    paramAddress && StrKey.isValidEd25519PublicKey(paramAddress.trim())
-      ? paramAddress.trim()
-      : null;
+    (paramAddress ? parseStellarAddress(paramAddress)?.account : null) ?? null;
 
   const { address, networkMismatch, signXdr, connect, connecting, refreshAccount } =
     useWallet();
@@ -373,17 +372,14 @@ function AccountInner() {
   ]);
   const vaultMeta = metaFor(metas, config.contracts.token);
 
-  /** Whether the recipient address and amount are right to submit right now. */
-  const recipientDisplayError = fundRecipient.trim()
-    ? validateRecipient(fundRecipient)
-    : null;
+  /** Recipient resolution for the two address inputs (`G…`, `M…`, or `name*domain`). */
+  const fundRecipientState = useAddressResolution(fundRecipient);
+  const transferRecipientState = useAddressResolution(transferTo);
+  const recipientDisplayError = fundRecipientState.error;
   const fundAmountCheck = checkAmount(fundAmount, vaultMeta.decimals);
   const fundStroops = fundAmountCheck.ok ? fundAmountCheck.stroops : 0n;
 
-  /** Whether the new address typed into a transfer form is a valid G… StrKey. */
-  const transferDisplayError = transferTo.trim()
-    ? validateRecipient(transferTo)
-    : null;
+  const transferDisplayError = transferRecipientState.error;
 
   /** Whether the amount can be withdrawn right now: parses and fits the vault. */
   const withdrawCheck = checkWithdraw(amount, balance, vaultMeta.decimals, localeTag);
@@ -923,8 +919,8 @@ function AccountInner() {
 
   /** Reveal Keep/Confirm for the sponsor deposit. One recipient at a time. */
   async function fundAnother() {
-    if (recipientDisplayError || !fundAmountCheck.ok) return;
-    setFundFor(fundRecipient.trim());
+    if (!fundRecipientState.account || fundRecipientState.resolving || !fundAmountCheck.ok) return;
+    setFundFor(fundRecipientState.account);
   }
 
   async function fundConfirmed() {
@@ -947,9 +943,9 @@ function AccountInner() {
   }
 
   async function transferConfirmed(mandateId: number) {
-    if (!address || !signXdr || transferDisplayError) return;
+    if (!address || !signXdr || transferDisplayError || !transferRecipientState.account) return;
     await run(`transfer-${mandateId}`, () =>
-      payflow.transferMandate(address, signXdr, mandateId, transferTo.trim()),
+      payflow.transferMandate(address, signXdr, mandateId, transferRecipientState.account!),
     );
     setTransferFor(null);
     setTransferTo("");
@@ -1539,13 +1535,31 @@ function AccountInner() {
                 <input
                   id="fund-recipient"
                   className="input"
-                  placeholder={tr("GABC…")}
+                  placeholder={tr("G…, M… or name*domain.com")}
                   value={fundRecipient}
                   onChange={(e) => setFundRecipient(e.target.value)}
                   aria-invalid={Boolean(recipientDisplayError)}
                   aria-describedby={recipientDisplayError ? "fund-recipient-error" : undefined}
                   disabled={busy !== null}
                 />
+                {fundRecipientState.resolving && (
+                  <p role="status" className="mt-1 text-xs text-muted">
+                    {tr("Resolving federation address…")}
+                  </p>
+                )}
+                {fundRecipientState.federation && !fundRecipientState.resolving && (
+                  <p role="status" className="mt-1 text-xs text-muted">
+                    {tr("Resolves to")}{" "}
+                    <span className="font-mono break-all">{fundRecipientState.federation.address}</span>
+                  </p>
+                )}
+                {fundRecipientState.muxed && (
+                  <p role="status" className="mt-1 text-xs text-muted">
+                    {tr("Muxed address: pays base account")}{" "}
+                    <span className="font-mono break-all">{fundRecipientState.muxed.account}</span>{" "}
+                    {tr("with id {0}.", { "0": fundRecipientState.muxed.id })}
+                  </p>
+                )}
                 {recipientDisplayError && (
                   <p id="fund-recipient-error" role="alert" className="mt-1 text-sm text-danger">
                     {translateMessage(recipientDisplayError)}
@@ -1570,6 +1584,8 @@ function AccountInner() {
                   busy !== null ||
                   networkMismatch ||
                   Boolean(recipientDisplayError) ||
+                  fundRecipientState.resolving ||
+                  !fundRecipientState.account ||
                   !fundAmountCheck.ok
                 }
                 onClick={fundAnother}
@@ -2146,7 +2162,7 @@ function AccountInner() {
                             <input
                               id={`transfer-to-${m.id}`}
                               className="input"
-                              placeholder="GABC…"
+                              placeholder="G…, M… or name*domain.com"
                               value={transferTo}
                               onChange={(e) => setTransferTo(e.target.value)}
                               aria-invalid={Boolean(transferDisplayError)}
@@ -2155,6 +2171,28 @@ function AccountInner() {
                               }
                               disabled={busy !== null}
                             />
+                            {transferRecipientState.resolving && (
+                              <p role="status" className="mt-1 text-xs text-muted">
+                                Resolving federation address…
+                              </p>
+                            )}
+                            {transferRecipientState.federation && !transferRecipientState.resolving && (
+                              <p role="status" className="mt-1 text-xs text-muted">
+                                Resolves to{" "}
+                                <span className="font-mono break-all">
+                                  {transferRecipientState.federation.address}
+                                </span>
+                              </p>
+                            )}
+                            {transferRecipientState.muxed && (
+                              <p role="status" className="mt-1 text-xs text-muted">
+                                Muxed address: pays base account{" "}
+                                <span className="font-mono break-all">
+                                  {transferRecipientState.muxed.account}
+                                </span>{" "}
+                                with id {transferRecipientState.muxed.id}.
+                              </p>
+                            )}
                             {transferDisplayError && (
                               <p
                                 id={`transfer-to-error-${m.id}`}
@@ -2172,7 +2210,8 @@ function AccountInner() {
                               busy !== null ||
                               networkMismatch ||
                               Boolean(transferDisplayError) ||
-                              !transferTo.trim()
+                              transferRecipientState.resolving ||
+                              !transferRecipientState.account
                             }
                             onClick={() => void transferConfirmed(m.id)}
                           >
