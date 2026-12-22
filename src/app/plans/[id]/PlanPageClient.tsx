@@ -5,8 +5,9 @@ import { useI18n } from "@/i18n/provider";
 import { notFound } from "next/navigation";
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { api, type ApiMandate, type ApiPlan } from "@/lib/api";
-import { chainMandatesFor, chainPlans, planChargeRow, type PlanCharge } from "@/lib/chain";
+import { api, type ApiPlan } from "@/lib/api";
+import { chainPlans, type PlanCharge } from "@/lib/chain";
+import { takePlanDetail } from "@/lib/plan-prefetch";
 import { planAvailability } from "@/lib/availability";
 import { checkChargeLimit } from "@/lib/subscribe-confirmation";
 import { config } from "@/lib/config";
@@ -93,43 +94,10 @@ export function PlanPageClient({ planId }: PlanPageClientProps) {
       return;
     }
     try {
-      let plan: ApiPlan | null = null;
-      let direct = false;
-      const plansRes = await api.plans();
-      if (plansRes) {
-        plan = plansRes.plans.find((p) => p.id === wanted) ?? null;
-      } else {
-        // No indexer: enumerate straight from the registry.
-        const fallback = await chainPlans(config.readSource);
-        plan = fallback.find((p) => p.id === wanted) ?? null;
-        direct = true;
-      }
-      setPlan(plan);
-      setDirect(direct);
-
-      if (plan) {
-        let mandates: ApiMandate[] = [];
-        const mandatesRes = await api.mandatesFor(plan.merchant);
-        if (mandatesRes) {
-          mandates = mandatesRes.mandates.filter((m) => m.plan_id === plan.id);
-        } else {
-          // No indexer: read mandates straight from the subscription contract.
-          const fallback = await chainMandatesFor(config.readSource, plan.merchant);
-          mandates = fallback.filter((m) => m.plan_id === plan.id);
-        }
-        const subscriberByMandate = new Map(mandates.map((m) => [m.id, m.subscriber]));
-        const settled = await Promise.allSettled(mandates.map((m) => api.charges(m.id)));
-        const rows: ChargeRow[] = [];
-        for (const r of settled) {
-          if (r.status === "fulfilled" && r.value) {
-            for (const c of r.value.charges) {
-              rows.push(planChargeRow(c, subscriberByMandate.get(c.mandate_id) ?? ""));
-            }
-          }
-        }
-        rows.sort((a, b) => b.ledger - a.ledger);
-        setCharges(rows.slice(0, 20));
-      }
+      const detail = await takePlanDetail(wanted);
+      setPlan(detail.plan);
+      setDirect(detail.direct);
+      setCharges(detail.charges);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {

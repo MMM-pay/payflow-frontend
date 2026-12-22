@@ -10,6 +10,7 @@ import { useSearchParams } from "next/navigation";
 import { api, type ApiPlan } from "@/lib/api";
 import { chainPlans } from "@/lib/chain";
 import { config } from "@/lib/config";
+import { allowsHoverPrefetch, prefetchPlanDetail } from "@/lib/plan-prefetch";
 // The SDK-backed contract module loads on demand, so the Stellar SDK
 // stays out of this route's first-load bundle.
 import { payflow } from "@/lib/lazy-payflow";
@@ -179,6 +180,10 @@ function SubscribeInner() {
   const router = usePrefetchRouter();
   const prefetchPlan = useCallback(
     (planId: number) => {
+      // Touch-first screens never hover; do not spend RPC or API requests on a
+      // pointer event that only means the user tapped a card.
+      if (!allowsHoverPrefetch()) return;
+      prefetchPlanDetail(planId);
       try {
         if (router && typeof router.prefetch === "function") {
           router.prefetch(`/subscribe/?plan=${planId}`);
