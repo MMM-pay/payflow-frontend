@@ -57,8 +57,8 @@ import { useStream } from "@/lib/stream";
 import{ feeSplit, fromStroops, type FeeSplit, type TokenMeta } from "@/lib/format";
 import { metaFor, useTokenMetas } from "@/lib/token";
 import { supportsTrials, TRIAL_OPTIONS } from "@/lib/trial";
-import { CUSTOM_PERIOD, DEFAULT_PERIOD, PERIOD_PRESETS, PERIOD_UNITS, checkCustomPeriod, checkPeriodSeconds, type PeriodCheck } from "@/lib/period";
-import { countOpenMandates, filterAndSortPlans, planDisplayName } from "@/lib/plans";
+import { CUSTOM_PERIOD, DEFAULT_PERIOD, PERIOD_PRESETS, PERIOD_UNITS, checkCustomPeriod, checkPeriodSeconds, periodPickerFor, type PeriodCheck } from "@/lib/period";
+import { countOpenMandates, duplicatePlanName, filterAndSortPlans, planDisplayName } from "@/lib/plans";
 import { formatUsdEstimate, formatUsdcEstimate, useXlmUsdPrice } from "@/lib/price";
 import { AmountInput } from "@/components/AmountInput";
 import { CopyButton } from "@/components/CopyButton";
@@ -1148,6 +1148,33 @@ export default function MerchantPage() {
       }),
     [plans, planQuery, planToken, planView],
   );
+  /**
+   * Copy a plan's terms into the publish form so a variant does not need to
+   * be retyped. The name gets a " (copy)" suffix within the contract's byte
+   * limit; nothing is published until the merchant presses Publish.
+   */
+  function duplicatePlan(plan: ApiPlan) {
+    const meta = metaFor(metas, plan.token);
+    setSelectedToken(plan.token);
+    setPrice(fromStroops(plan.amount, meta.decimals, meta.decimals));
+    setPriceTouched(false);
+    setName(duplicatePlanName(planDisplayName(plan), MAX_NAME_LEN));
+    const picker = periodPickerFor(plan.period);
+    if (picker) {
+      setPeriodPreset(picker.preset);
+      if (picker.count !== undefined) setPeriodCount(picker.count);
+      if (picker.unit !== undefined) setPeriodUnit(picker.unit);
+    }
+    if (trialSupported && typeof plan.trial === "number") setTrial(plan.trial);
+    setError(null);
+    setDone(null);
+    requestAnimationFrame(() => {
+      const form = document.getElementById("publish-plan");
+      form?.scrollIntoView?.({ behavior: "smooth", block: "start" });
+      document.getElementById("plan-name")?.focus();
+    });
+  }
+
   const activePlanCount = useMemo(
     () => (plans ?? []).filter((plan) => plan.active === 1).length,
     [plans],
@@ -2649,6 +2676,12 @@ export default function MerchantPage() {
                     ) : null}
                   </div>
                   <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      className="btn-ghost text-xs"
+                      onClick={() => duplicatePlan(p)}
+                      aria-label={tr("Duplicate plan {0}", { "0": p.name || `#${p.id}` })}
+                    >{tr("Duplicate")}</button>
                     {renameSupport && (
                       <button
                         type="button"

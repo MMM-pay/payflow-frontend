@@ -962,3 +962,31 @@ describe("MerchantPage plan stats", () => {
   });
 });
 });
+
+describe("MerchantPage duplicate plan (#196)", () => {
+  it("pre-fills the publish form with the copied plan terms", async () => {
+    apiMock.plans.mockResolvedValue({
+      plans: [
+        {
+          id: 1,
+          merchant: MERCHANT,
+          name: "Starter",
+          token: PLAN_TOKEN_XLM,
+          amount: "10000000",
+          period: 2_592_000,
+          active: 1,
+          ledger: 0,
+        },
+      ],
+    });
+    render(<MerchantPage />);
+    await screen.findByText("Starter");
+
+    fireEvent.click(screen.getByRole("button", { name: "Duplicate plan Starter" }));
+
+    expect((screen.getByLabelText("Plan name") as HTMLInputElement).value).toBe("Starter (copy)");
+    expect((screen.getByLabelText("Token") as HTMLSelectElement).value).toBe(PLAN_TOKEN_XLM);
+    expect((screen.getByLabelText("Price (XLM)") as HTMLInputElement).value).toBe("1");
+    expect((screen.getByLabelText("Billing period") as HTMLSelectElement).value).toBe("2592000");
+  });
+});

@@ -60,6 +60,15 @@ describe("RevenueChart", () => {
     expect(label).toContain("No revenue recorded in this period.");
   });
 
+  it("paints its line through the theme's chart token (#195)", () => {
+    render(
+      <RevenueChart points={series} size="day" meta={{ symbol: "XLM", decimals: 7 }} />,
+    );
+    const polyline = screen.getByRole("img").querySelector("polyline")!;
+    expect(polyline.style.stroke).toContain("var(--chart-1)");
+    expect(polyline.outerHTML).not.toMatch(/#[0-9a-fA-F]{3,6}/);
+  });
+
   it("offers the same figures as a real table", () => {
     render(
       <RevenueChart points={series} size="day" meta={{ symbol: "XLM", decimals: 7 }} />,

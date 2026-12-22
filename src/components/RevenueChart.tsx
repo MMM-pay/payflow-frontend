@@ -8,6 +8,7 @@ import { useId, useMemo, useState } from "react";
 import type { TokenMeta } from "@/lib/format";
 import { scaleSeries, toPolyline, totalNet, type BucketSize, type RevenuePoint } from "@/lib/revenue";
 import { Money } from "@/components/Money";
+import { chartColor } from "@/lib/chart-theme";
 
 /**
  * Net revenue over time, drawn with plain SVG.
@@ -101,6 +102,9 @@ export function RevenueChart({
               <polyline
                 points={toPolyline(scaled)}
                 fill="none"
+                // Painted from the theme's --chart-1 CSS variable, so a manual
+                // light/dark switch repaints the line without a re-render.
+                style={{ stroke: chartColor(0) }}
                 className={`stroke-accent ${reducedMotion ? "transition-none" : "transition-[stroke] duration-200"}`}
                 strokeWidth={2}
                 strokeLinejoin="round"

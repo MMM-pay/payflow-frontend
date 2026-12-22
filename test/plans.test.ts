@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { filterAndSortPlans } from "@/lib/plans";
+import { duplicatePlanName, filterAndSortPlans } from "@/lib/plans";
 import type { ApiPlan } from "@/lib/api";
 
 function mockPlan(overrides: Partial<ApiPlan> = {}): ApiPlan {
@@ -90,5 +90,32 @@ describe("Filter and sort plans (#18)", () => {
     });
 
     expect(res.map((p) => p.id)).toEqual([11, 10]);
+  });
+});
+
+
+describe("duplicatePlanName (#196)", () => {
+  it("adds a (copy) suffix to the original name", () => {
+    expect(duplicatePlanName("Starter")).toBe("Starter (copy)");
+    expect(duplicatePlanName("  Starter  ")).toBe("Starter (copy)");
+  });
+
+  it("shortens the base so the suffix stays within the byte limit", () => {
+    const long = "A".repeat(64);
+    const result = duplicatePlanName(long, 64);
+    expect(result.endsWith(" (copy)")).toBe(true);
+    expect(new TextEncoder().encode(result).length).toBeLessThanOrEqual(64);
+    expect(result).toBe(`${"A".repeat(57)} (copy)`);
+  });
+
+  it("counts multi-byte characters when trimming", () => {
+    const result = duplicatePlanName("é".repeat(40), 64);
+    expect(new TextEncoder().encode(result).length).toBeLessThanOrEqual(64);
+    expect(result.endsWith(" (copy)")).toBe(true);
+    expect(result).not.toContain("\uFFFD");
+  });
+
+  it("falls back to a generic base for an empty name", () => {
+    expect(duplicatePlanName("")).toBe("Plan (copy)");
   });
 });
