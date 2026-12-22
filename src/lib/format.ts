@@ -342,7 +342,7 @@ export function canonicalAmount(input: string, locale?: string): string | null {
   // including 1.234. Arabic is supplied with `-u-nu-latn` so amounts stay
   // transcribable into the same forms they are displayed in.
   // Preserve historical separator inference for callers without a locale.
-  const dotDecimal = /^(?:en|ar)/i.test(locale ?? "");
+  const dotDecimal = /^(?:en|ar|es)/i.test(locale ?? "");
   if (dotDecimal && /^\d+(?:\.\d*)?$/.test(stripped)) return stripped;
 
   // "1,234" / "1.234.567": every separator groups thousands, none is decimal.

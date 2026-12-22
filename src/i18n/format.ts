@@ -1,5 +1,5 @@
 import { fromStroops, XLM, type TokenMeta } from "@/lib/format";
-export type Locale = "en" | "fr" | "de" | "ar";
+export type Locale = "en" | "fr" | "de" | "es" | "ar";
 
 /**
  * Financial values use Latin digits in every locale: a stroop is a stroop, and
@@ -9,7 +9,7 @@ export type Locale = "en" | "fr" | "de" | "ar";
  * come from Intl.
  */
 export const localeTag = (locale: Locale) =>
-  locale === "fr" ? "fr-FR" : locale === "de" ? "de-DE" : locale === "ar" ? "ar-EG-u-nu-latn" : "en-GB";
+  locale === "fr" ? "fr-FR" : locale === "de" ? "de-DE" : locale === "es" ? "es-419" : locale === "ar" ? "ar-EG-u-nu-latn" : "en-GB";
 export const isRtlLocale = (locale: Locale) => locale === "ar";
 export const direction = (locale: Locale): "ltr" | "rtl" => isRtlLocale(locale) ? "rtl" : "ltr";
 
@@ -69,6 +69,12 @@ export function formatUnit(
       hour: { one: "Stunde", other: "Stunden" },
       minute: { one: "Minute", other: "Minuten" },
       second: { one: "Sekunde", other: "Sekunden" },
+    },
+    es: {
+      day: { one: "día", other: "días" },
+      hour: { one: "hora", other: "horas" },
+      minute: { one: "minuto", other: "minutos" },
+      second: { one: "segundo", other: "segundos" },
     },
     ar: {
       day: { one: "يوم", two: "يومين", other: "أيام" },
@@ -180,6 +186,7 @@ export function formatWhen(seconds: number, locale: Locale, now = Date.now()): s
   if (minutes < 1) {
     if (locale === "fr") return delta >= 0 ? "échéance immédiate" : "à l’instant";
     if (locale === "de") return delta >= 0 ? "sofort fällig" : "gerade eben";
+    if (locale === "es") return delta >= 0 ? "vence ahora" : "justo ahora";
     if (locale === "ar") return delta >= 0 ? "الاستحقاق الآن" : "الآن";
     return delta >= 0 ? "due now" : "just now";
   }
@@ -207,6 +214,12 @@ const PERIODS: Record<Locale, ReadonlyArray<readonly [number, string, string, st
     [3_600, "hour", "Stunde", "Stunden", "Stunde", true], [60, "minute", "Minute", "Minuten", "Minute", true],
     [1, "second", "Sekunde", "Sekunden", "Sekunde", true],
   ],
+  es: [
+    [31_536_000, "year", "año", "años", "año", false], [2_592_000, "month", "mes", "meses", "mes", false],
+    [604_800, "week", "semana", "semanas", "semana", true], [86_400, "day", "día", "días", "día", false],
+    [3_600, "hour", "hora", "horas", "hora", true], [60, "minute", "minuto", "minutos", "minuto", true],
+    [1, "second", "segundo", "segundos", "segundo", true],
+  ],
   ar: [
     [31_536_000, "year", "سنة", "سنوات", "سنتين", false], [2_592_000, "month", "شهر", "أشهر", "شهرين", false],
     [604_800, "week", "أسبوع", "أسابيع", "أسبوعين", true], [86_400, "day", "يوم", "أيام", "يومين", false],
@@ -227,6 +240,9 @@ export function formatPeriod(seconds: number, locale: Locale): string {
     if (locale === "de") {
       return count === 1 ? `pro ${singular}` : `alle ${formatNumber(count, locale)} ${plural}`;
     }
+    if (locale === "es") {
+      return count === 1 ? `por ${singular}` : `cada ${formatNumber(count, locale)} ${plural}`;
+    }
     if (locale === "ar") {
       if (count === 1) return `كل ${singular}`;
       if (count === 2) return `كل ${dual}`;
@@ -240,6 +256,7 @@ export function formatPeriod(seconds: number, locale: Locale): string {
   }
   return locale === "fr" ? `toutes les ${formatNumber(seconds, locale)} secondes`
     : locale === "de" ? `alle ${formatNumber(seconds, locale)} Sekunden`
+    : locale === "es" ? `cada ${formatNumber(seconds, locale)} segundos`
     : locale === "ar" ? `كل ${formatNumber(seconds, locale)} ثانية`
     : `every ${seconds}s`;
 }
