@@ -3397,6 +3397,13 @@ export default function MerchantPage() {
 
       <WebhooksPanel key={`webhooks:${address}`} merchant={address} apiConfigured={api.isConfigured()} />
 
+      <PlanAuditLog
+        key={`audit:${address}`}
+        merchant={address}
+        apiConfigured={api.isConfigured()}
+        availablePlanIds={(plans ?? []).map((p) => p.id)}
+      />
+
       {confirmDeactivateAll && (
         <ConfirmDialog
           open={confirmDeactivateAll}

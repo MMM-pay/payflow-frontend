@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
-import type { ApiPlan } from "@/lib/api";
+import { api, type ApiPlan } from "@/lib/api";
 import { useI18n } from "@/i18n/provider";
 import { chainPlans } from "@/lib/chain";
 import { config } from "@/lib/config";
@@ -14,36 +14,6 @@ import { checkChargeLimit } from "@/lib/subscribe-confirmation";
 import { TxLink } from "@/components/ui";
 import { Money } from "@/components/Money";
 
-
-export interface SubscribeDraft {
-  planId: number;
-  depositAmount: string;
-  referralCode: string;
-}
-
-export function getSubscribeDraft(planId: number): SubscribeDraft | null {
-  if (typeof sessionStorage === "undefined") return null;
-  try {
-    const raw = sessionStorage.getItem(`payflow_subscribe_draft_${planId}`);
-    return raw ? JSON.parse(raw) : null;
-  } catch {
-    return null;
-  }
-}
-
-export function saveSubscribeDraft(draft: SubscribeDraft): void {
-  if (typeof sessionStorage === "undefined") return;
-  try {
-    sessionStorage.setItem(`payflow_subscribe_draft_${draft.planId}`, JSON.stringify(draft));
-  } catch {}
-}
-
-export function clearSubscribeDraft(planId: number): void {
-  if (typeof sessionStorage === "undefined") return;
-  try {
-    sessionStorage.removeItem(`payflow_subscribe_draft_${planId}`);
-  } catch {}
-}
 
 export function SubscribeCardFlow({
   plan,
@@ -154,7 +124,7 @@ export function SubscribeCardFlow({
     setSubscribeHash(null);
     try {
       const res = await api.plans();
-      const plansList = res ? res.plans : await chainPlans(config.readSource);
+      const plansList = res ? res.plans : await chainPlans(address);
       const latest = plansList.find((p) => p.id === plan.id);
       if (!latest || latest.active !== 1) {
         throw new Error(tr("This plan is no longer available."));
@@ -290,7 +260,7 @@ export interface SubscribeDraft {
 }
 
 export function getSubscribeDraft(planId: number): SubscribeDraft | null {
-  if (typeof window === "undefined") return null;
+  if (typeof sessionStorage === "undefined") return null;
   try {
     const raw = sessionStorage.getItem(`${SESSION_STORAGE_KEY_PREFIX}${planId}`);
     if (!raw) return null;
@@ -306,7 +276,7 @@ export function getSubscribeDraft(planId: number): SubscribeDraft | null {
 }
 
 export function saveSubscribeDraft(draft: SubscribeDraft): void {
-  if (typeof window === "undefined") return;
+  if (typeof sessionStorage === "undefined") return;
   try {
     sessionStorage.setItem(
       `${SESSION_STORAGE_KEY_PREFIX}${draft.planId}`,
@@ -321,7 +291,7 @@ export function saveSubscribeDraft(draft: SubscribeDraft): void {
 }
 
 export function clearSubscribeDraft(planId: number): void {
-  if (typeof window === "undefined") return;
+  if (typeof sessionStorage === "undefined") return;
   try {
     sessionStorage.removeItem(`${SESSION_STORAGE_KEY_PREFIX}${planId}`);
   } catch {

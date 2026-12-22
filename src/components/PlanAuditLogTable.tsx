@@ -127,10 +127,10 @@ export function PlanAuditLogTable({
         <div
           className="overflow-x-auto focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
           role="region"
-          aria-label={tr("Plan audit log table")}
+          aria-label={tr("Plan audit log entries")}
           tabIndex={0}
         >
-          <table className="w-full text-start text-sm">
+          <table className="w-full text-start text-sm" aria-label={tr("Plan audit log table")}>
             <caption className="sr-only">
               {
                 tr(

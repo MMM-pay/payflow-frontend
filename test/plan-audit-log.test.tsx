@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, waitFor, fireEvent } from "@testing-library/react";
+import { cleanup, render, screen, waitFor, fireEvent, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { PlanAuditLogTable } from "@/components/PlanAuditLogTable";
 import type { ApiPlanAuditLog } from "@/lib/api";
@@ -65,8 +65,8 @@ describe("PlanAuditLogTable", () => {
 
     expect(screen.getByText("price_change")).toBeTruthy();
     expect(screen.getByText("deactivation")).toBeTruthy();
-    expect(screen.getByText("Plan #1")).toBeTruthy();
-    expect(screen.getByText("Plan #2")).toBeTruthy();
+    expect(within(table).getByText("Plan #1")).toBeTruthy();
+    expect(within(table).getByText("Plan #2")).toBeTruthy();
 
     // Test filter selection
     const select = screen.getByLabelText("Filter by plan:");

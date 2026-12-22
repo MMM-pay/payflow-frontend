@@ -11,6 +11,7 @@ export function CancelSubscriptionDialog({
   busy = false,
   error,
   subscriptionName,
+  confirmDisabled = false,
 }: {
   open: boolean;
   onCancel: () => void;
@@ -18,6 +19,7 @@ export function CancelSubscriptionDialog({
   busy?: boolean;
   error?: ReactNode;
   subscriptionName?: string;
+  confirmDisabled?: boolean;
 }) {
   const { t: tr } = useI18n();
 
@@ -29,6 +31,7 @@ export function CancelSubscriptionDialog({
       title={subscriptionName ? tr("Cancel subscription to {0}?", { "0": subscriptionName }) : tr("Cancel subscription?")}
       confirmLabel={tr("Confirm cancellation")}
       cancelLabel={tr("Keep subscription")}
+      confirmDisabled={confirmDisabled}
       danger
       busy={busy}
       busyLabel={tr("Cancelling…")}

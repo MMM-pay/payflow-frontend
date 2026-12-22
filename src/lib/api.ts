@@ -262,6 +262,20 @@ export interface ApiPlanStats {
   cancellations: number;
 }
 
+export interface ApiPlanAuditEntry {
+  event_id: string;
+  timestamp: number;
+  actor: string;
+  plan_id: number;
+  change_type: string;
+  old_value: string | null;
+  new_value: string | null;
+}
+
+export interface ApiPlanAuditLog {
+  entries: ApiPlanAuditEntry[];
+}
+
 export interface MerchantSummary {
   merchant: string;
   activeMandates: number;
@@ -568,8 +582,6 @@ export const api = {
   },
   vaultHistory: (address: string) =>
     get<{ events: ApiVaultEvent[] }>(`/api/vaults/${address}/history`),
-  balanceHistory: (address: string) =>
-    get<{ history: ApiBalanceHistoryEntry[] }>(`/vault/${address}/history`),
   merchantSummary: (address: string) =>
     get<MerchantSummary>(`/api/merchants/${address}/summary`),
   /**
@@ -637,9 +649,9 @@ export const api = {
     );
     return body?.webhooks ?? null;
   },
-  planAuditLog: async (planId: number) =>
-    get<{ events: Array<{ timestamp: number; actor: string; change_type: string; old_value: string | null; new_value: string | null }> }>(`/api/plans/${planId}/audit-log`).then(
-      (body) => body?.events ?? null,
+  planAuditLog: (merchant: string, planId?: number) =>
+    get<ApiPlanAuditLog>(
+      `/api/merchants/${merchant}/audit-log${planId !== undefined ? `?plan_id=${planId}` : ""}`,
     ),
   /** Proposed authenticated read for payflow-backend#140. Never cache proofs. */
   webhookDeliveries: async (

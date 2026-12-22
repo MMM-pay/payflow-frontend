@@ -1,4 +1,4 @@
-import { describe, expect, it, beforeEach } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import {
   getSubscribeDraft,
   saveSubscribeDraft,
@@ -9,11 +9,13 @@ describe("subscribe draft storage", () => {
   beforeAll(() => {
     if (typeof sessionStorage === "undefined") {
       const store = new Map<string, string>();
-      (globalThis as any).sessionStorage = {
+      (globalThis as unknown as { sessionStorage: Storage }).sessionStorage = {
         getItem: (key: string) => store.get(key) || null,
-        setItem: (key: string, value: string) => store.set(key, value),
-        removeItem: (key: string) => store.delete(key),
+        setItem: (key: string, value: string) => { store.set(key, value); },
+        removeItem: (key: string) => { store.delete(key); },
         clear: () => store.clear(),
+        key: () => null,
+        length: 0,
       };
     }
   });
