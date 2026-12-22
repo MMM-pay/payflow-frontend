@@ -129,6 +129,7 @@ export function SubscribeCardFlow({
   }
 
   const cap = checkChargeLimit(maxChargesInput);
+  const planTrial = plan.trial ?? (plan as unknown as { trial_days?: number }).trial_days ?? 0;
   const unavailable = plan.active !== 1
     ? "This plan is closed to new subscriptions."
     : planAvailability(plan, now).reason;
