@@ -138,6 +138,11 @@ const WebhookDeliveryHistory = dynamic(
   { ssr: false, loading: () => <WebhookHistorySkeleton /> },
 );
 
+const PlanAuditLog = dynamic(
+  () => import("@/components/PlanAuditLogTable").then((module) => module.PlanAuditLogTable),
+  { ssr: false, loading: () => <SkeletonRows rows={2} label="Loading audit log" /> },
+);
+
 const MrrTrendChart = dynamic(
   () => import("@/components/MrrTrendChart").then((module) => module.MrrTrendChart),
   { ssr: false, loading: () => <MrrTrendSkeleton /> },

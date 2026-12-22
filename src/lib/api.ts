@@ -568,6 +568,8 @@ export const api = {
   },
   vaultHistory: (address: string) =>
     get<{ events: ApiVaultEvent[] }>(`/api/vaults/${address}/history`),
+  balanceHistory: (address: string) =>
+    get<{ history: ApiBalanceHistoryEntry[] }>(`/vault/${address}/history`),
   merchantSummary: (address: string) =>
     get<MerchantSummary>(`/api/merchants/${address}/summary`),
   /**
@@ -635,6 +637,10 @@ export const api = {
     );
     return body?.webhooks ?? null;
   },
+  planAuditLog: async (planId: number) =>
+    get<{ events: Array<{ timestamp: number; actor: string; change_type: string; old_value: string | null; new_value: string | null }> }>(`/api/plans/${planId}/audit-log`).then(
+      (body) => body?.events ?? null,
+    ),
   /** Proposed authenticated read for payflow-backend#140. Never cache proofs. */
   webhookDeliveries: async (
     id: string,
