@@ -38,6 +38,10 @@ export interface CreatePlanParams {
   trial?: number;
 }
 
+export interface SchedulePlanParams extends CreatePlanParams {
+  activate_at: bigint;
+}
+
 interface ReadMethod<A extends readonly unknown[], T> {
   readonly kind: "read";
   readonly method: string;
@@ -155,6 +159,24 @@ export const planRegistryMethods = {
       // contract predates payflow-contract#9 and takes five arguments; adding
       // a sixth would make every publish fail. Callers pass it only after
       // `supportsTrials` confirms the contract answers with the field.
+      ...(params.trial === undefined ? [] : [arg.u64(params.trial)]),
+    ],
+  ),
+  /**
+   * Proposed payflow-contract#24. Creates a plan that becomes active at the
+   * given unix-seconds timestamp rather than immediately. Only call when the
+   * deployed registry carries the method.
+   */
+  schedulePlan: writeMethod<[params: SchedulePlanParams]>(
+    "schedule_plan",
+    "plan_registry",
+    (source, params) => [
+      arg.address(source),
+      arg.address(params.token),
+      arg.i128(params.amount),
+      arg.u64(params.period),
+      arg.string(params.name),
+      arg.u64(params.activate_at),
       ...(params.trial === undefined ? [] : [arg.u64(params.trial)]),
     ],
   ),

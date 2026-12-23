@@ -1165,5 +1165,13 @@
   "Desktop": "Desktop",
   "Mobile": "Mobile",
   "Plan subscribe page live preview": "Plan subscribe page live preview",
-  "We couldn't load this section.": "We couldn't load this section."
+  "We couldn't load this section.": "We couldn't load this section.",
+  "Schedule activation (optional)": "Schedule activation (optional)",
+  "Activates in {0} hours": "Activates in {0} hours",
+  "Activation time is in the past.": "Activation time is in the past.",
+  "Scheduling…": "Scheduling…",
+  "Schedule plan": "Schedule plan",
+  "Revenue view": "Revenue view",
+  "Net (after fees)": "Net (after fees)",
+  "Gross": "Gross"
 }

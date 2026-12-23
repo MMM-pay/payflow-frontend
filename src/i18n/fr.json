@@ -1165,5 +1165,13 @@
   "Desktop": "Ordinateur",
   "Mobile": "Mobile",
   "Plan subscribe page live preview": "Aperçu en direct de la page d’abonnement à l’offre",
-  "We couldn't load this section.": "Nous n’avons pas pu charger cette section."
+  "We couldn't load this section.": "Nous n’avons pas pu charger cette section.",
+  "Schedule activation (optional)": "Planifier l’activation (facultatif)",
+  "Activates in {0} hours": "S’active dans {0} heures",
+  "Activation time is in the past.": "L’heure d’activation est déjà passée.",
+  "Scheduling…": "Planification…",
+  "Schedule plan": "Planifier l’offre",
+  "Revenue view": "Vue des revenus",
+  "Net (after fees)": "Net (après frais)",
+  "Gross": "Brut"
 }
