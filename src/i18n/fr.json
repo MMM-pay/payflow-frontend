@@ -1175,5 +1175,13 @@
   "Last 90 days": "90 derniers jours",
   "Last 12 months": "12 derniers mois",
   "{0} ({1} churned)": "{0} ({1} désabonnés)",
-  "Committed MRR could not be read for one or more active subscriptions — an amount or billing period is missing.": "Le MRR engagé n’a pas pu être lu pour un ou plusieurs abonnements actifs — un montant ou une période de facturation manque."
+  "Committed MRR could not be read for one or more active subscriptions — an amount or billing period is missing.": "Le MRR engagé n’a pas pu être lu pour un ou plusieurs abonnements actifs — un montant ou une période de facturation manque.",
+  "Schedule activation (optional)": "Planifier l’activation (facultatif)",
+  "Activates in {0} hours": "S’active dans {0} heures",
+  "Activation time is in the past.": "L’heure d’activation est déjà passée.",
+  "Scheduling…": "Planification…",
+  "Schedule plan": "Planifier l’offre",
+  "Revenue view": "Vue des revenus",
+  "Net (after fees)": "Net (après frais)",
+  "Gross": "Brut"
 }
