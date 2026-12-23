@@ -1,6 +1,6 @@
 ﻿"use client";
 
-import { lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useI18n } from "@/i18n/provider";
 import type { Translation } from "@/i18n/translate";
 import {
@@ -19,6 +19,8 @@ import { Money } from "@/components/Money";
 const ActivityVirtualList = lazy(() => import("@/components/ActivityVirtualList"));
 
 const SEEN_PREFIX = "payflow.activity.seen.";
+/** Lists longer than this are windowed; see ActivityVirtualList. */
+const VIRTUALIZE_ABOVE = 100;
 
 export interface ActivityItem extends ApiTimelineEvent {
   identity: string;
@@ -132,14 +134,18 @@ function ActivityRow({
   item,
   isNew,
   virtualized = false,
+  tr,
+  formatAmount,
 }: {
   item: ActivityItem;
   isNew: boolean;
   virtualized?: boolean;
+  tr: Translation;
+  formatAmount: (raw: string | bigint, meta?: TokenMeta, digits?: number) => string;
 }) {
   const Row = virtualized ? "div" : "li";
   const contentClass = virtualized ? "truncate" : "break-words";
-  const description = eventDescription(item);
+  const description = eventDescription(item, tr, formatAmount);
   return (
     <Row
       className={
@@ -156,12 +162,13 @@ function ActivityRow({
           {description}
         </p>
         <p className={`mt-1 ${contentClass} text-xs text-muted`}>
-          {labelFor(item.type)} | mandate #{item.mandate_id} | ledger {item.ledger}
+          {tr(labelFor(item.type))} | {tr("mandate #{0}", { "0": String(item.mandate_id) })} |{" "}
+          {tr("ledger {0}", { "0": String(item.ledger) })}
         </p>
       </div>
       {isNew ? (
         <span className="shrink-0 rounded-full bg-accent/15 px-2 py-0.5 text-xs text-accent">
-          New
+          {tr("New")}
         </span>
       ) : null}
     </Row>
@@ -298,9 +305,15 @@ export function Activity() {
   const keyExtractor = useCallback((item: ActivityItem) => item.identity, []);
   const renderItem = useCallback(
     (item: ActivityItem) => (
-      <ActivityRow item={item} isNew={!visibleSeen.has(item.identity)} virtualized />
+      <ActivityRow
+        item={item}
+        isNew={!visibleSeen.has(item.identity)}
+        virtualized
+        tr={tr}
+        formatAmount={formatAmount}
+      />
     ),
-    [visibleSeen],
+    [visibleSeen, tr, formatAmount],
   );
 
   if (!api.isConfigured() || !address) return null;
@@ -348,29 +361,23 @@ export function Activity() {
           <Empty>{tr("No activity yet.")}</Empty>
         ) : null}
         {!loading && !failed && visibleItems.length > 0 ? (
-          <ol className="space-y-3" aria-label={tr("Wallet activity")}>
-            {visibleItems.map((item) => (
-              <li
-                key={item.identity}
-                className="flex min-w-0 items-start justify-between gap-3 rounded-lg border border-edge p-3"
-              >
-                <div className="min-w-0">
-                  <p className="break-words text-sm font-medium">
-                    {eventDescription(item, tr, formatAmount)}
-                  </p>
-                  <p className="mt-1 break-words text-xs text-muted">
-                    {tr(labelFor(item.type))} | {tr("mandate #{0}", { "0": String(item.mandate_id) })} |{" "}
-                    {tr("ledger {0}", { "0": String(item.ledger) })}
-                  </p>
-                </div>
-                {!visibleSeen.has(item.identity) ? (
-                  <span className="shrink-0 rounded-full bg-accent/15 px-2 py-0.5 text-xs text-accent">
-                    {tr("New")}
-                  </span>
-                ) : null}
-              </li>
-            ))}
-          </ol>
+          visibleItems.length > VIRTUALIZE_ABOVE ? (
+            <Suspense fallback={<SkeletonRows rows={3} label={tr("Loading activity")} />}>
+              <ActivityVirtualList items={visibleItems} keyExtractor={keyExtractor} renderItem={renderItem} />
+            </Suspense>
+          ) : (
+            <ol className="space-y-3" aria-label={tr("Wallet activity")}>
+              {visibleItems.map((item) => (
+                <ActivityRow
+                  key={item.identity}
+                  item={item}
+                  isNew={!visibleSeen.has(item.identity)}
+                  tr={tr}
+                  formatAmount={formatAmount}
+                />
+              ))}
+            </ol>
+          )
         ) : null}
       </Panel>
     </div>

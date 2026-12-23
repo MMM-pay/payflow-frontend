@@ -11,7 +11,7 @@ import { clearPriceCache, useXlmUsdPrice } from "@/lib/price";
 import { clearTomlCache, useOrgName } from "@/lib/toml";
 
 const apiMocks = vi.hoisted(() => ({
-  merchantCohortRetention: vi.fn(async () => ({ merchant: "GABC", cohorts: [] })),
+  merchantCohortRetention: vi.fn(async (): Promise<unknown> => ({ merchant: "GABC", cohorts: [] })),
 }));
 
 vi.mock("@/lib/api", () => ({
@@ -148,6 +148,32 @@ describe("reduced-data heavy asset deferral", () => {
     fireEvent.click(screen.getByRole("button", { name: "Load cohort retention" }));
     expect(apiMocks.merchantCohortRetention).toHaveBeenCalledWith("GABC");
     expect(await screen.findByText("No cohort data available")).toBeTruthy();
+  });
+
+  it("renders the cohort retention table with matching header/data columns and screen-reader text", async () => {
+    apiMocks.merchantCohortRetention.mockResolvedValueOnce({
+      merchant: "GABC",
+      cohorts: [{ cohort: "2026-01", size: 4, retention: [100, 75] }],
+    });
+    render(<CohortRetentionTable merchant="GABC" apiConfigured={true} />);
+
+    const table = await screen.findByRole("table", { name: /Cohort retention:/ });
+    const headers = Array.from(table.querySelectorAll("thead th"));
+    expect(headers.length).toBeGreaterThan(0);
+    expect(headers.every((header) => header.getAttribute("scope") === "col")).toBe(true);
+
+    const rows = Array.from(table.querySelectorAll("tbody tr"));
+    expect(rows).toHaveLength(1);
+    const row = rows[0];
+    if (!row) throw new Error("Expected one cohort row");
+    const cells = Array.from(row.children);
+    // Every data cell lines up with a header: no duplicated cohort-size column.
+    expect(cells).toHaveLength(headers.length);
+    const headerCell = cells[0];
+    expect(headerCell?.tagName).toBe("TH");
+    expect(headerCell?.getAttribute("scope")).toBe("row");
+    expect(headerCell?.textContent).toBe("2026-01");
+    expect(screen.getByText("75% retained after 1 months")).toBeTruthy();
   });
 
   it("skips automatic oracle SDK fetch and stellar.toml lookup when reduced-data is active", () => {

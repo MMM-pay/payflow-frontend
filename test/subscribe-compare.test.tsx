@@ -23,7 +23,7 @@ vi.mock("@/lib/token", () => ({
   useTokenMetas: () => new Map(),
   metaFor: () => ({ symbol: "XLM", decimals: 7 }),
 }));
-vi.mock("@/lib/toml", () => ({ useOrgName: () => null }));
+vi.mock("@/lib/toml", () => ({ useOrgName: () => null, useOrgMeta: () => ({ name: null, url: null, urlText: null }) }));
 
 function makePlan(id: number, name: string, amount: string, period: number): ApiPlan {
   return {
@@ -70,8 +70,14 @@ describe("Subscribe plan comparison (#175)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Compare plans" }));
 
     const table = await screen.findByRole("table");
-    const headers = within(table).getAllByRole("columnheader").map((cell) => cell.textContent);
+    const columnHeaders = within(table).getAllByRole("columnheader");
+    const headers = columnHeaders.map((cell) => cell.textContent);
     expect(headers).toEqual(["Feature", "Daily Coffee", "Weekly Gym"]);
+    expect(columnHeaders.every((header) => header.getAttribute("scope") === "col")).toBe(true);
+    const rowHeaders = within(table).getAllByRole("rowheader");
+    expect(rowHeaders.length).toBeGreaterThan(0);
+    expect(rowHeaders.every((header) => header.getAttribute("scope") === "row")).toBe(true);
+    expect(table.querySelector("caption")?.textContent).toContain("Side-by-side comparison of");
     // 0.5 XLM/day over a 30-day month, kept as a bigint through formatting.
     expect(within(table).getByLabelText("15 XLM")).toBeTruthy();
     expect(within(table).getByText(/Monthly equivalent/)).toBeTruthy();

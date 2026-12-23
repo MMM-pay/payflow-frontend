@@ -54,7 +54,7 @@ interface WriteMethod<A extends readonly unknown[]> {
   readonly encode: (source: string, ...args: A) => xdr.ScVal[];
 }
 
-export function readMethod<A extends readonly unknown[], T>(
+function readMethod<A extends readonly unknown[], T>(
   method: string,
   scope: ContractScope,
   encode: (...args: A) => xdr.ScVal[],
@@ -62,7 +62,7 @@ export function readMethod<A extends readonly unknown[], T>(
   return { kind: "read", method, scope, encode };
 }
 
-export function writeMethod<A extends readonly unknown[]>(
+function writeMethod<A extends readonly unknown[]>(
   method: string,
   scope: ContractScope,
   encode: (source: string, ...args: A) => xdr.ScVal[],

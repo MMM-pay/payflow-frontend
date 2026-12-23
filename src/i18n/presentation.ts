@@ -32,7 +32,7 @@ export function presentation(locale: f.Locale) {
     discountBadge: (source: HasDiscount | null | undefined) => discountBps(source) && discountCharges(source) ? discountLabel(discountBps(source), discountCharges(source)) : null,
     discountLabel,
     unitLabel: (unit: { name: string }) => t(unit.name === "week" ? "Weeks" : unit.name === "month" ? "Months" : "Days"),
-    formatBucketLabel: (start: number) => new Intl.DateTimeFormat(f.localeTag(locale), { day: "numeric", month: "short", timeZone: "UTC" }).format(new Date(start * 1000)),
+    formatBucketLabel: (start: number) => f.formatBucketDate(start, locale),
     formatMonthLabel: monthLabel,
     describeMrrTrend: (points: MrrPoint[], render: (value: bigint) => string) => {
       const latest = points[points.length - 1];
