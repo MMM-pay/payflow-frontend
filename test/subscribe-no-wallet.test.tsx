@@ -101,7 +101,7 @@ describe("Subscribe without a connected wallet", () => {
 
     await screen.findByText("Pro Monthly");
 
-    const connectButton = screen.getAllByRole("button", { name: /connect wallet/i })[0];
+    const connectButton = screen.getAllByRole("button", { name: /connect wallet/i })[0]!;
     fireEvent.click(connectButton);
 
     // Error message tells the user to connect a wallet
@@ -117,7 +117,7 @@ describe("Subscribe without a connected wallet", () => {
 
     await screen.findByText("Pro Monthly");
 
-    const connectButton = screen.getAllByRole("button", { name: /connect wallet/i })[0];
+    const connectButton = screen.getAllByRole("button", { name: /connect wallet/i })[0]!;
     fireEvent.click(connectButton);
 
     await screen.findByRole("alert");
