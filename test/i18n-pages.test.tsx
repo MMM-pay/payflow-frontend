@@ -38,7 +38,7 @@ vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams()
 vi.mock("@/lib/wallet", () => ({ useWallet: () => ({ ...state, signXdr: vi.fn(), connect: vi.fn(), disconnect: vi.fn() }) }));
 vi.mock("@/lib/token", () => ({ useTokenMetas: () => new Map(), metaFor: () => ({ symbol: "XLM", decimals: 7 }) }));
 vi.mock("@/lib/price", () => ({ useXlmUsdPrice: () => ({ priceData: null }), formatUsdEstimate: vi.fn(), formatUsdcEstimate: vi.fn() }));
-vi.mock("@/lib/toml", () => ({ useOrgName: () => null }));
+vi.mock("@/lib/toml", () => ({ useOrgName: () => null, useOrgMeta: () => ({ name: null, url: null, urlText: null }) }));
 vi.mock("@/lib/api", async original => {
   const real = await original<typeof import("@/lib/api")>();
   return { ...real, api: {

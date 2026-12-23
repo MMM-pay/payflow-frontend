@@ -23,6 +23,19 @@ export interface StreamUpdate {
   event: StreamEvent;
 }
 
+/** Maximum number of replayed-event keys kept for de-duplication. */
+const SEEN_EVENT_LIMIT = 500;
+
+/**
+ * Stable key for a stream event. The backend can replay events after a
+ * reconnect; the same event must not be delivered twice.
+ */
+export function streamEventKey(event: StreamEvent): string {
+  const chargeId =
+    event.type === "charge" ? event.charge.tx_hash : "";
+  return `${event.type}:${event.mandate_id}:${event.timestamp}:${chargeId}`;
+}
+
 const streamListeners = new Set<(update: StreamUpdate) => void>();
 
 export function subscribeToStreamEvents(
@@ -58,9 +71,12 @@ export function useStream({
   // Refs for callbacks that call each other (avoid circular deps)
   const openRef = useRef<(() => void) | null>(null);
   const scheduleReconnectRef = useRef<(() => void) | null>(null);
+  // Event keys already delivered for the current address and role, so an
+  // EventSource replay after a reconnect does not duplicate a row.
+  const seenEventsRef = useRef<Set<string>>(new Set());
 
-  // Clean up on unmount or when address/role/enabled changes
-  const close = useCallback(() => {
+  // Close the connection and clear timers, but keep the visibility listener.
+  const closeConnection = useCallback(() => {
     if (eventSourceRef.current) {
       eventSourceRef.current.close();
       eventSourceRef.current = null;
@@ -71,23 +87,30 @@ export function useStream({
       reconnectTimeoutRef.current = null;
     }
     reconnectAttemptRef.current = 0;
+  }, []);
+
+  // Clean up on unmount or when address/role/enabled changes
+  const close = useCallback(() => {
+    closeConnection();
     const listener = visibilityListenerRef.current;
     if (listener) {
       document.removeEventListener("visibilitychange", listener);
       visibilityListenerRef.current = null;
     }
-  }, []);
+  }, [closeConnection]);
 
   // Handle visibility change: close stream when tab is hidden, reopen when visible
   const handleVisibilityChange = useCallback((_event: Event) => {
     void _event; // suppress unused warning
     if (document.visibilityState === "hidden") {
-      close();
+      // Close the connection but keep the listener, so a visible tab can
+      // reopen the stream.
+      closeConnection();
     } else if (enabled && address && api.isConfigured() && !eventSourceRef.current) {
       // Reopen when tab becomes visible again
       openRef.current?.();
     }
-  }, [address, enabled, close]);
+  }, [address, enabled, closeConnection]);
 
   // Schedule a reconnect with exponential backoff
   const scheduleReconnect = useCallback(() => {
@@ -140,6 +163,17 @@ export function useStream({
         // Ignore malformed messages
         return;
       }
+      if (!event || typeof event !== "object" || typeof event.type !== "string") {
+        return;
+      }
+      const key = streamEventKey(event);
+      const seen = seenEventsRef.current;
+      if (seen.has(key)) return;
+      seen.add(key);
+      if (seen.size > SEEN_EVENT_LIMIT) {
+        const oldest = seen.values().next().value;
+        if (oldest !== undefined) seen.delete(oldest);
+      }
       onEvent(event);
       streamListeners.forEach((listener) => listener({ address, role, event }));
     };
@@ -162,6 +196,12 @@ export function useStream({
   useEffect(() => {
     openRef.current = openConnection;
   }, [openConnection]);
+
+  // A different address or role is a different stream: replayed events from
+  // the previous one must not suppress this one's events.
+  useEffect(() => {
+    seenEventsRef.current = new Set();
+  }, [address, role]);
 
   // Open/close based on enabled, address, and API configuration
   useEffect(() => {
