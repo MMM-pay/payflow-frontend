@@ -42,6 +42,14 @@ describe("downloadable receipt (#296)", () => {
     expect(html).not.toContain("<script");
   });
 
+  it("labels the breakdown table and scopes its headers", () => {
+    const html = buildReceiptHtml(receipt());
+    expect(html).toContain('<caption class="sr-only">Payment breakdown</caption>');
+    expect(html.match(/<th scope="col">/g)).toHaveLength(2);
+    expect(html.match(/<th scope="row">/g)).toHaveLength(4);
+    expect(html).not.toMatch(/<td>(Subscription charge|Protocol fee|Net payout to merchant|Total paid)/);
+  });
+
   it("uses the token's own decimals rather than display rounding", () => {
     const html = buildReceiptHtml(
       receipt({

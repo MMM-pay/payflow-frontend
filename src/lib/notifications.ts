@@ -4,7 +4,7 @@ import type { VaultRunway } from "./runway";
 import type { UnpaidMandate } from "./chain";
 import { formatAmount } from "./format";
 
-export type NotificationCategory =
+type NotificationCategory =
   | "low_balance"
   | "failed_charge"
   | "unpaid_mandate"
@@ -23,7 +23,7 @@ export interface AppNotification {
   onAction?: () => void;
 }
 
-export const NOTIFICATION_STORAGE_PREFIX = "payflow.notifications.dismissed.";
+const NOTIFICATION_STORAGE_PREFIX = "payflow.notifications.dismissed.";
 
 export function notificationStorageKey(address: string | null | undefined): string {
   return `${NOTIFICATION_STORAGE_PREFIX}${address && address.trim() ? address.trim() : "global"}`;

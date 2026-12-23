@@ -23,6 +23,7 @@ import { VirtualList } from "@/components/VirtualList";
 import { XLM, type TokenMeta } from "@/lib/format";
 import type { RevenuePoint } from "@/lib/revenue";
 import type { AppNotification } from "@/lib/notifications";
+import { routes } from "@/lib/routes";
 
 const meta = {
   title: "Shared/Components",
@@ -192,7 +193,7 @@ export const Notifications: Story = {
         title: "Vault running low",
         message: "Add funds before the next scheduled charge.",
         actionLabel: "Open account",
-        actionHref: "/account",
+        actionHref: routes.account(),
       },
       {
         id: "failed-charge",

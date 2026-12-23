@@ -41,6 +41,7 @@ const apiMock = vi.hoisted(() => ({
 const payflowMock = vi.hoisted(() => ({
   feeBps: vi.fn(),
   createPlan: vi.fn(),
+  schedulePlan: vi.fn(),
   setPlanActive: vi.fn(),
   supportsPlanRename: vi.fn().mockResolvedValue(false),
   charge: vi.fn(),
@@ -99,6 +100,7 @@ beforeEach(() => {
   chainMock.mandateFunding.mockReturnValue({ status: "funded", shortfall: 0n });
   payflowMock.feeBps.mockResolvedValue(100); // 1%
   payflowMock.createPlan.mockResolvedValue("tx-hash");
+  payflowMock.schedulePlan.mockResolvedValue("tx-hash");
   payflowMock.vaultBalance.mockResolvedValue(10_000_000n);
   payflowMock.getProfile.mockResolvedValue(null);
   payflowMock.getMandate.mockResolvedValue({
@@ -137,6 +139,36 @@ afterEach(() => {
 const PLAN_TOKEN_XLM = "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC";
 const PLAN_TOKEN_USDC = "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA";
 
+describe("MerchantPage monthly subscriber activity table accessibility", () => {
+  it("names the table and scopes its column and row headers", async () => {
+    apiMock.merchantChurn.mockResolvedValue({
+      merchant: MERCHANT,
+      bucket: "month",
+      totals: { started: 1, cancelled: 0, ended: 0, completed: 0, net: 1 },
+      buckets: [
+        { bucket: "2026-01", started: 1, cancelled: 0, ended: 0, completed: 0, net: 1 },
+      ],
+    });
+
+    render(<MerchantPage />);
+
+    const table = await screen.findByRole("table", { name: /Monthly subscription starts/ });
+    const columnHeaders = within(table).getAllByRole("columnheader");
+    expect(columnHeaders.map((header) => header.textContent)).toEqual([
+      "Month (UTC)",
+      "Started",
+      "Subscriber cancellations",
+      "Merchant-ended",
+      "Completed",
+      "Net subscriber change",
+    ]);
+    expect(columnHeaders.every((header) => header.getAttribute("scope") === "col")).toBe(true);
+    const rowHeaders = within(table).getAllByRole("rowheader");
+    expect(rowHeaders.map((header) => header.textContent)).toEqual(["2026-01"]);
+    expect(rowHeaders.every((header) => header.getAttribute("scope") === "row")).toBe(true);
+  });
+});
+
 describe("MerchantPage amount rendering", () => {
   it("preserves a zero collected total", async () => {
     chainMock.chainMerchantSummary.mockReturnValue({
@@ -155,6 +187,33 @@ describe("MerchantPage amount rendering", () => {
         collected?.querySelector('[data-testid="money-amount"]')?.getAttribute("aria-label"),
       ).toBe("0 XLM");
     });
+  });
+});
+
+describe("MerchantPage revenue chart renders correct totals (#541)", () => {
+  it("displays the net total and peak matching the seeded charge events", async () => {
+    // Seed a known set of charge events: 1 XLM, 4 XLM, 2 XLM, 3 XLM = 10 XLM total, peak 4 XLM.
+    const DAY = 86_400;
+    const START = Math.floor(new Date("2026-10-01T00:00:00Z").getTime() / 1000);
+    function stroop(xlm: number) {
+      return String(Math.round(xlm * 1e7));
+    }
+    apiMock.merchantRevenue.mockResolvedValue({
+      buckets: [
+        { start: START + 0 * DAY, gross: stroop(1), fee: "0", net: stroop(1) },
+        { start: START + 1 * DAY, gross: stroop(4), fee: "0", net: stroop(4) },
+        { start: START + 2 * DAY, gross: stroop(2), fee: "0", net: stroop(2) },
+        { start: START + 3 * DAY, gross: stroop(3), fee: "0", net: stroop(3) },
+      ],
+    });
+
+    render(<MerchantPage />);
+
+    // The chart's accessible label must reflect the correct total and peak.
+    const img = await screen.findByRole("img");
+    const label = img.getAttribute("aria-label") ?? "";
+    expect(label).toContain("total 10 XLM");
+    expect(label).toContain("peak 4 XLM");
   });
 });
 
@@ -988,5 +1047,67 @@ describe("MerchantPage duplicate plan (#196)", () => {
     expect((screen.getByLabelText("Token") as HTMLSelectElement).value).toBe(PLAN_TOKEN_XLM);
     expect((screen.getByLabelText("Price (XLM)") as HTMLInputElement).value).toBe("1");
     expect((screen.getByLabelText("Billing period") as HTMLSelectElement).value).toBe("2592000");
+  });
+});
+/**
+ * Issue #538: plan form validates all required fields.
+ *
+ * Each required field shows an error when it has bad input, and the submit
+ * button stays disabled until name, price, and period are all valid.
+ */
+describe("MerchantPage plan form required-field validation (#538)", () => {
+  it("Publish is disabled while the price field is untouched and empty", async () => {
+    render(<MerchantPage />);
+    const publish = (await screen.findByRole("button", {
+      name: /publish plan/i,
+    })) as HTMLButtonElement;
+    expect(publish.disabled).toBe(true);
+  });
+
+  it("Publish is enabled once a valid price is entered with the default monthly period", async () => {
+    render(<MerchantPage />);
+    const publish = await fillPrice("5");
+    expect(publish.disabled).toBe(false);
+  });
+
+  it("plan name error alert appears when the name exceeds MAX_NAME_LEN bytes", async () => {
+    render(<MerchantPage />);
+    const nameField = await screen.findByLabelText(/plan name/i);
+    // MAX_NAME_LEN is mocked as 64 bytes; a 65-character ASCII string is too long.
+    fireEvent.change(nameField, { target: { value: "x".repeat(65) } });
+    expect(await screen.findByRole("alert")).toBeTruthy();
+  });
+
+  it("Publish stays disabled when the name is too long even with a valid price", async () => {
+    render(<MerchantPage />);
+    const publish = await fillPrice("5");
+    const nameField = screen.getByLabelText(/plan name/i);
+    fireEvent.change(nameField, { target: { value: "x".repeat(65) } });
+    expect((publish as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("price error is shown after blurring the price field without a value", async () => {
+    render(<MerchantPage />);
+    const field = (await screen.findByLabelText(/price/i)) as HTMLInputElement;
+    fireEvent.blur(field);
+    expect(await screen.findByText("Enter an amount.")).toBeTruthy();
+    const publish = screen.getByRole("button", {
+      name: /publish plan/i,
+    }) as HTMLButtonElement;
+    expect(publish.disabled).toBe(true);
+  });
+
+  it("Publish is disabled when a custom period has an invalid count", async () => {
+    render(<MerchantPage />);
+    const publish = await fillPrice("5");
+    await chooseCustom("0");
+    expect((publish as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("Publish is enabled once custom period is set to a valid value", async () => {
+    render(<MerchantPage />);
+    const publish = await fillPrice("5");
+    await chooseCustom("2", "week");
+    expect((publish as HTMLButtonElement).disabled).toBe(false);
   });
 });

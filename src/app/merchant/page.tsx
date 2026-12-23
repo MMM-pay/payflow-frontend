@@ -1,6 +1,7 @@
 "use client";
 
 import { useI18n } from "@/i18n/provider";
+import { useMerchantData } from "@/hooks/useMerchantData";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
@@ -53,7 +54,6 @@ import {
   type MerchantProfile,
 } from "@/lib/profile";
 import { useWallet } from "@/lib/wallet";
-import { useStream } from "@/lib/stream";
 import{ feeSplit, fromStroops, type FeeSplit, type TokenMeta } from "@/lib/format";
 import { metaFor, useTokenMetas } from "@/lib/token";
 import { supportsTrials, TRIAL_OPTIONS } from "@/lib/trial";
@@ -91,6 +91,7 @@ import { NotificationCentre } from "@/components/NotificationCentre";
 import { evaluateMerchantNotifications } from "@/lib/notifications";
 import { planLink } from "@/lib/share";
 import { buildEmbedSnippet } from "@/lib/embed";
+import { routes } from "@/lib/routes";
 
 function RevenueChartSkeleton() {
   const { t: tr } = useI18n();
@@ -405,7 +406,7 @@ function ChargeAttemptsHistory({
         aria-expanded={expanded}
         aria-controls={`attempts-${mandateId}`}
       >
-        {expanded ? "▼" : "▶"}{" "}{tr("Charge attempt history")}</button>
+        <span aria-hidden="true">{expanded ? "▼" : "▶"}</span>{" "}{tr("Charge attempt history")}</button>
       {expanded && (
         <div id={`attempts-${mandateId}`} className="mt-2 rounded-lg border border-edge p-3">
           {loading ? (
@@ -956,7 +957,6 @@ function RefundForm({
 export default function MerchantPage() {
   const { checkAmount, t: tr, formatPeriod, translateMessage, unitLabel, trialBadge, formatTokenValue, discountBadge, formatUsdString, formatNumber } = useI18n();
   const { address, networkMismatch, signXdr, connect, connecting } = useWallet();
-  const [plans, setPlans] = useState<ApiPlan[] | null>(null);
   // Filter state for the merchant's own plan listing. Search is by name, the
   // token filter narrows the same list, and the active/archive tab decides
   // whether live or deactivated plans are shown.
@@ -965,32 +965,7 @@ export default function MerchantPage() {
   // Deactivated plans live in their own tab instead of being mixed into the
   // listing merchants use to manage live plans.
   const [planView, setPlanView] = useState<"active" | "archive">("active");
-  const [mandates, setMandates] = useState<ApiMandate[] | null>(null);
-  const [unpaidMandates, setUnpaidMandates] = useState<import("@/lib/chain").UnpaidMandate[] | null>(null);
   const [subscribersTab, setSubscribersTab] = useState<"all" | "unpaid">("all");
-  const [summary, setSummary] = useState<MerchantSummary | null>(null);
-  /**
-   * Per-plan performance stats keyed by plan id.
-   *
-   * A missing key means the fetch has not returned yet (loading).
-   * `null` means neither the API nor the contract could supply the data —
-   * the stats block is hidden entirely.
-   * `{ subscriber_count }` alone (no `total_collected`) means only the
-   * contract's open-mandate counter was available; charge history requires
-   * the indexer, so Collected and Cancellations stay hidden.
-   * A full object means the backend supplied all three figures.
-   */
-  const [planStats, setPlanStats] = useState<
-    Record<number, { subscriber_count: number; total_collected?: string; cancellations?: number } | null>
-  >({});
-  // Vault balance per subscriber address, read in parallel with mandates.
-  const [balances, setBalances] = useState<Record<string, bigint | null>>({});
-  // Total mandates behind the merchant index, when the source can say.
-  const [mandateTotal, setMandateTotal] = useState<number | null>(null);
-  // True once every page has been read (or the source stopped returning rows).
-  const [mandatesComplete, setMandatesComplete] = useState(false);
-  const [moreBusy, setMoreBusy] = useState(false);
-  const [moreError, setMoreError] = useState<string | null>(null);
   const [exporting, setExporting] = useState(false);
   const [monthlyExporting, setMonthlyExporting] = useState(false);
   // Independent of the batch-end selection: a merchant may want to export a
@@ -1018,6 +993,7 @@ export default function MerchantPage() {
   const [periodCount, setPeriodCount] = useState("");
   const [periodUnit, setPeriodUnit] = useState("day");
   const [trial, setTrial] = useState(0);
+  const [activateAt, setActivateAt] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
   // Ending is permanent, so the End button asks for a second click.
   const [confirmEnd, setConfirmEnd] = useState<number | null>(null);
@@ -1071,9 +1047,6 @@ export default function MerchantPage() {
 
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
-  // When the projections on this page were last received, for staleness.
-  const [lastLoadedAt, setLastLoadedAt] = useState<number | null>(null);
-  const [refreshing, setRefreshing] = useState(false);
   // Ids of mandates ticked for the "End selected" batch action.
   const [selected, setSelected] = useState<Set<number>>(new Set());
   // Whether the batch-end confirmation dialog is open.
@@ -1115,9 +1088,33 @@ export default function MerchantPage() {
   const [profile, setProfile] = useState<MerchantProfile>(emptyProfile);
   const [profileSupported, setProfileSupported] = useState(false);
 
-  // Track who paused each mandate: "subscriber" | "merchant" | undefined
-  // Updated by the SSE stream when available.
-  const [pausedBy, setPausedBy] = useState<Map<number, "subscriber" | "merchant">>(new Map());
+  const onMandatesLoaded = useCallback((rows: ApiMandate[]) => {
+    // Drop selections for mandates that no longer exist or are no longer endable.
+    const endableIds = new Set(rows.filter(endable).map((r) => r.id));
+    setSelected((prev) => new Set([...prev].filter((id) => endableIds.has(id))));
+    // Export selection follows the same rule: a mandate that vanished from a
+    // refresh must not be exported from stale state.
+    const mandateIds = new Set(rows.map((r) => r.id));
+    setExportSelected((prev) => new Set([...prev].filter((id) => mandateIds.has(id))));
+  }, []);
+
+  const {
+    plans,
+    mandates,
+    unpaidMandates,
+    summary,
+    planStats,
+    balances,
+    mandateTotal,
+    mandatesComplete,
+    moreBusy,
+    moreError,
+    lastLoadedAt,
+    refreshing,
+    pausedBy,
+    load,
+    loadMoreMandates,
+  } = useMerchantData({ address, onMandatesLoaded });
 
   const tokens: readonly ConfiguredToken[] =
     (config as unknown as { tokens?: ConfiguredToken[] }).tokens ?? DEFAULT_TOKENS;
@@ -1269,268 +1266,6 @@ export default function MerchantPage() {
     void loadProfile();
   }, [loadProfile]);
 
-  // Mirrors the live wallet address so a page that resolves after the wallet
-  // switched accounts cannot write the previous merchant's rows onto the new
-  // one's dashboard.
-  const addressRef = useRef(address);
-  useEffect(() => {
-    addressRef.current = address;
-  }, [address]);
-
-  /**
-   * One page of the merchant's mandates: newest first, `offset` rows already
-   * shown. The indexer is preferred; contract state is the fallback, exactly
-   * as for the rest of the dashboard.
-   */
-  const readMandatePage = useCallback(
-    async (
-      merchant: string,
-      offset: number,
-    ): Promise<{ rows: ApiMandate[]; total: number | null; done: boolean }> => {
-      const fromApi = api.isConfigured()
-        ? await api.mandatesFor(merchant, { offset, limit: MERCHANT_MANDATE_PAGE_SIZE })
-        : null;
-      if (fromApi) {
-        return {
-          rows: fromApi.mandates,
-          total: null,
-          // A short page is the only portable "no more rows" signal an
-          // optional paging API can give; a backend that ignores paging
-          // simply answers everything on the first page.
-          done: fromApi.mandates.length < MERCHANT_MANDATE_PAGE_SIZE,
-        };
-      }
-      const page = await chainMerchantMandatesPage(
-        merchant,
-        merchant,
-        offset,
-        MERCHANT_MANDATE_PAGE_SIZE,
-      );
-      return {
-        rows: page.rows,
-        total: page.total,
-        done: page.total !== null && offset + page.rows.length >= page.total,
-      };
-    },
-    [],
-  );
-
-  /** Read vault balances for subscribers not already looked up. */
-  const readBalances = useCallback(
-    async (subscribers: string[]): Promise<Record<string, bigint | null>> => {
-      if (!address) return {};
-      const settled = await Promise.allSettled(
-        subscribers.map((sub) => payflow.vaultBalance(address, sub, config.contracts.token)),
-      );
-      const found: Record<string, bigint | null> = {};
-      subscribers.forEach((sub, i) => {
-        if (settled[i]?.status === "fulfilled") found[sub] = settled[i].value;
-      });
-      return found;
-    },
-    [address],
-  );
-
-  const load = useCallback(async () => {
-    if (!address) return;
-    setRefreshing(true);
-    const [p, m, s] = await Promise.all([
-      api.plans(address),
-      // A failed fallback read must not take the whole dashboard down with it:
-      // an empty list is the pre-paging behaviour for an unreadable index.
-      readMandatePage(address, 0).catch(() => ({ rows: [], total: null, done: true })),
-      api.merchantSummary(address),
-    ]);
-
-    let loadedPlans: ApiPlan[] = [];
-    if (p) {
-      p.plans.forEach((plan) => observeContractRecord("plan", plan));
-      loadedPlans = p.plans;
-    } else {
-      try {
-        loadedPlans = await chainPlansOf(address, address);
-      } catch {
-        loadedPlans = [];
-      }
-    }
-
-    const rows = m.rows;
-
-    // The wallet may have switched accounts while these reads were in flight.
-    if (addressRef.current !== address) return;
-
-    setPlans(loadedPlans);
-    setMandates(rows);
-    setMandateTotal(m.total);
-    setMandatesComplete(m.done);
-    setMoreError(null);
-    rows.forEach((mandate) => observeContractRecord("mandate", mandate));
-    // Drop selections for mandates that no longer exist or are no longer endable.
-    const endableIds = new Set(rows.filter(endable).map((r) => r.id));
-    setSelected((prev) => new Set([...prev].filter((id) => endableIds.has(id))));
-    // Export selection follows the same rule: a mandate that vanished from a
-    // refresh must not be exported from stale state.
-    const mandateIds = new Set(rows.map((r) => r.id));
-    setExportSelected((prev) => new Set([...prev].filter((id) => mandateIds.has(id))));
-
-    // Load unpaid mandates
-    try {
-      const unpaidResponse = await api.unpaidMandates(address);
-      if (unpaidResponse && unpaidResponse.unpaid) {
-        // Backend provided unpaid list, convert to UnpaidMandate format
-        const now = Math.floor(Date.now() / 1000);
-        const unpaidList: UnpaidMandate[] = await Promise.all(
-          unpaidResponse.unpaid.map(async (mandate) => {
-            try {
-              const amount = BigInt(mandate.amount);
-              const balance = await payflow.vaultBalance(address, mandate.subscriber, mandate.token ?? config.contracts.token);
-              const shortfall = balance !== null && amount > balance ? amount - balance : 0n;
-              return {
-                mandate,
-                shortfall,
-                overdueDuration: now - mandate.next_charge,
-              };
-            } catch {
-              // If vault balance read fails, estimate from mandate being in unpaid list
-              return {
-                mandate,
-                shortfall: BigInt(mandate.amount),
-                overdueDuration: now - mandate.next_charge,
-              };
-            }
-          })
-        );
-        setUnpaidMandates(unpaidList.filter(u => u.shortfall > 0n));
-      } else {
-        // Fallback to contract-only mode
-        try {
-          const unpaidList = await chainUnpaidMandates(address, address);
-          setUnpaidMandates(unpaidList);
-        } catch {
-          setUnpaidMandates([]);
-        }
-      }
-    } catch {
-      // API method doesn't exist or failed - fallback to contract-only mode
-      try {
-        const unpaidList = await chainUnpaidMandates(address, address);
-        setUnpaidMandates(unpaidList);
-      } catch {
-        setUnpaidMandates([]);
-      }
-    }
-
-    // Revenue totals come from charge history, which only the indexer has.
-    setSummary(s ?? chainMerchantSummary(address, rows));
-
-    // Per-plan stats: try the backend first; fall back to the contract for
-    // the subscriber count only (total_collected and cancellations require
-    // charge history which only the indexer holds).
-    if (loadedPlans.length > 0) {
-      void Promise.all(
-        loadedPlans.map(async (plan) => {
-          const apiStats = typeof api.planStats === "function" ? await api.planStats(plan.id) : null;
-          if (apiStats !== null) {
-            setPlanStats((prev) => ({ ...prev, [plan.id]: apiStats }));
-            return;
-          }
-          // API unavailable: read subscriber count from contract state if
-          // the contract supports it. total_collected and cancellations are
-          // not derivable from chain alone, so they stay absent and the UI
-          // hides them.
-          const count = await chainPlanSubscriberCount(address, plan.id);
-          setPlanStats((prev) => ({
-            ...prev,
-            [plan.id]: count !== null ? { subscriber_count: count } : null,
-          }));
-        }),
-      );
-    }
-
-    // Read each subscriber's vault balance in parallel so the dashboard can
-    // flag mandates that will fail. Individual reads may fail without breaking
-    // the whole list.
-    const b = await readBalances([...new Set(rows.map((row) => row.subscriber))]);
-    if (addressRef.current !== address) return;
-    setBalances(b);
-  }, [address, readBalances, readMandatePage]);
-
-  /**
-   * Read the next page of older mandates and append it.
-   *
-   * Paging is offset based because the contract index is; `mergeMandates`
-   * keys by id so a subscription opened mid-page cannot duplicate a row.
-   */
-  async function loadMoreMandates() {
-    if (!address || mandates === null || moreBusy || mandatesComplete) return;
-    const merchant = address;
-    setMoreBusy(true);
-    setMoreError(null);
-    try {
-      const page = await readMandatePage(merchant, mandates.length);
-      if (addressRef.current !== merchant) return;
-
-      const merged = mergeMandates(mandates, page.rows);
-      page.rows.forEach((mandate) => observeContractRecord("mandate", mandate));
-      setMandates(merged);
-      if (page.total !== null) setMandateTotal(page.total);
-      // Stop when the source says it is done, or when a page added nothing —
-      // otherwise an indexer that ignores `offset` would load forever.
-      if (page.done || merged.length === mandates.length) setMandatesComplete(true);
-      // Without the backend, the totals are derived from the rows on screen.
-      setSummary((prev) =>
-        prev && prev.totalCollected !== null ? prev : chainMerchantSummary(merchant, merged),
-      );
-
-      const unseen = [...new Set(page.rows.map((row) => row.subscriber))].filter(
-        (subscriber) => !(subscriber in balances),
-      );
-      if (unseen.length > 0) {
-        const found = await readBalances(unseen);
-        if (addressRef.current !== merchant) return;
-        setBalances((prev) => ({ ...prev, ...found }));
-      }
-    } catch (err) {
-      setMoreError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setMoreBusy(false);
-    }
-  }
-
-  // SSE stream for live updates (payflow-backend#19)
-  useStream({
-    address,
-    role: "merchant",
-    onEvent: useCallback((event: StreamEvent) => {
-      if (event.type === "mandate_pause") {
-        setPausedBy((prev) => {
-          const next = new Map(prev);
-          next.set(event.mandate_id, event.by);
-          return next;
-        });
-      }
-      if (event.type === "mandate_status") {
-        setPausedBy((prev) => {
-          const next = new Map(prev);
-          // If status becomes Active, the pause is over
-          if (event.status === "Active") {
-            next.delete(event.mandate_id);
-          }
-          return next;
-        });
-      }
-      // For other events (charge, discount, end), trigger a reload
-      // to get fresh data from the indexer
-      if (event.type === "charge" || event.type === "mandate_discount" || event.type === "mandate_end") {
-        void load();
-      }
-    }, [load]),
-    enabled: api.isConfigured(),
-  });
-
-  useEffect(() => {
-    void load();
-  }, [load]);
 
   /**
    * Whether the deployed contract can carry a discount.
@@ -2366,6 +2101,26 @@ export default function MerchantPage() {
               </select>
             </div>
           )}
+          <div className="max-[359px]:w-full max-[359px]:min-w-0 min-w-[14rem] flex-1">
+            <label className="label" htmlFor="activate-at">{tr("Schedule activation (optional)")}</label>
+            <input
+              id="activate-at"
+              type="datetime-local"
+              className="input"
+              value={activateAt}
+              onChange={(e) => setActivateAt(e.target.value)}
+              disabled={busy !== null}
+            />
+            {activateAt && (() => {
+              const ms = new Date(activateAt).getTime() - Date.now();
+              const hours = Math.round(ms / 3_600_000);
+              return (
+                <p className="mt-1 text-xs text-muted">
+                  {hours > 0 ? tr("Activates in {0} hours", { "0": String(hours) }) : tr("Activation time is in the past.")}
+                </p>
+              );
+            })()}
+          </div>
           <button
             type="button"
             className="btn-primary"
@@ -2396,6 +2151,31 @@ export default function MerchantPage() {
           >
             {busy === "create" ?tr("Publishing…") :tr("Publish plan")}
           </button>
+          {activateAt && (
+            <button
+              type="button"
+              className="btn-secondary"
+              disabled={
+                busy !== null || networkMismatch || nameTooLong || !priceCheck.ok || !periodCheck.ok
+              }
+              onClick={() => {
+                if (!priceCheck.ok || !periodCheck.ok) return;
+                const activateAtSeconds = BigInt(Math.floor(new Date(activateAt).getTime() / 1000));
+                void run("schedule", () =>
+                  payflow.schedulePlan(address, signXdr, {
+                    token: selectedToken,
+                    amount: priceCheck.stroops,
+                    period: periodCheck.seconds,
+                    name: name.trim(),
+                    activate_at: activateAtSeconds,
+                    ...(trialSupported ? { trial } : {}),
+                  }),
+                );
+              }}
+            >
+              {busy === "schedule" ? tr("Scheduling…") : tr("Schedule plan")}
+            </button>
+          )}
         </div>
 
         <p
@@ -2428,7 +2208,7 @@ export default function MerchantPage() {
           <>
             <div className="flex items-center gap-2">
               <Link
-                href={`/m/?address=${address}`}
+                href={routes.merchantPublic(address)}
                 className="btn-ghost whitespace-nowrap"
                 onClick={() => {
                   try {
@@ -3073,7 +2853,7 @@ export default function MerchantPage() {
                           aria-label={tr("Select subscription #{0} for export", { "0": m.id })}
                         />
                         <Link
-                          href={`/mandates/?id=${m.id}`}
+                          href={routes.mandate(m.id)}
                           className="font-medium hover:underline text-soft focus:outline-none focus:ring-1 focus:ring-accent rounded"
                         >
                           #{m.id}
@@ -3384,7 +3164,7 @@ export default function MerchantPage() {
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-2">
                           <Link
-                            href={`/mandates/?id=${m.id}`}
+                            href={routes.mandate(m.id)}
                             className="font-medium hover:underline text-soft focus:outline-none focus:ring-1 focus:ring-accent rounded"
                           >
                             #{m.id}
