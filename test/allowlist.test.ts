@@ -52,7 +52,7 @@ describe("sortAllowlist", () => {
   it("sorts entries alphabetically", () => {
     const entries = [{ address: "GZ" + "A".repeat(54) }, { address: "GA" + "A".repeat(54) }];
     const sorted = sortAllowlist(entries);
-    expect(sorted[0].address).toBe("GA" + "A".repeat(54));
+    expect(sorted[0]?.address).toBe("GA" + "A".repeat(54));
   });
 
   it("deduplicates entries with the same address", () => {
