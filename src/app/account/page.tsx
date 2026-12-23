@@ -88,6 +88,7 @@ import { computeVaultRunway } from "@/lib/runway";
 
 import { loadTokenMeta, metaFor, useTokenMetas } from "@/lib/token";
 import { VirtualList } from "@/components/VirtualList";
+import { TransactionHistory } from "@/components/TransactionHistory";
 import { cursorPage, TABLE_PAGE_SIZE } from "@/lib/pagination";
 import { AmountInput } from "@/components/AmountInput";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
@@ -98,7 +99,12 @@ import { SyncLagIndicator } from "@/components/SyncLagIndicator";
 import { StaleDataNotice } from "@/components/StaleDataNotice";
 import { Money } from "@/components/Money";
 import { NotificationCentre } from "@/components/NotificationCentre";
-import { evaluateSubscriberNotifications } from "@/lib/notifications";
+import {
+  evaluateSubscriberNotifications,
+  getPushPermission,
+  isPushSupported,
+  requestPushPermission,
+} from "@/lib/notifications";
 import { LoadingButton } from "@/components/LoadingButton";
 import {
   Badge,
@@ -269,6 +275,24 @@ function AccountInner() {
   // is connected or the connected wallet's address differs from the target.
   const isReadOnly = Boolean(targetAddress && (!address || address !== targetAddress));
 
+const [balance, setBalance] = useState<bigint | null>(null);
+  const [mandates, setMandates] = useState<ApiMandate[] | null>(null);
+  const [mandatesUnavailable, setMandatesUnavailable] = useState(false);
+  const [history, setHistory] = useState<ApiVaultEvent[] | null>(null);
+  const [payments, setPayments] = useState<PaymentsState>({ status: "loading" });
+  const [pushOptedIn, setPushOptedIn] = useState(false);
+  const [pushBusy, setPushBusy] = useState(false);
+
+  async function handlePushOptIn() {
+    if (isReadOnly) return;
+    setPushBusy(true);
+    const granted = await requestPushPermission();
+    setPushOptedIn(granted);
+    setPushBusy(false);
+  }
+  // Bumped by the history panel's Retry button to re-run the charges fetch.
+  const [paymentsReload, setPaymentsReload] = useState(0);
+  const [indexerAvailable, setIndexerAvailable] = useState(false);
   const [amount, setAmount] = useState("");
   // The wallet reports the native balance through its account state; a
   // balance it has not read yet is null, not zero.
@@ -1112,6 +1136,28 @@ function AccountInner() {
         defaultOpen={Boolean(runway?.isLow && runway.hasActiveMandates)}
         className="mb-4"
       />
+
+      {!isReadOnly && isPushSupported() && (
+        <Panel
+          title={tr("Push Notifications")}
+          subtitle={tr("Opt-in to receive a reminder 24 hours before your upcoming charge.")}
+        >
+          <div className="flex items-center justify-between">
+            <div>
+              <p className="font-medium text-sm">{tr("Upcoming Charge Reminders")}</p>
+              <p className="text-xs text-muted">{tr("Get notified with plan name, amount, and quick access to add funds.")}</p>
+            </div>
+            <button
+              type="button"
+              className="btn-primary text-xs"
+              disabled={pushBusy || pushOptedIn || getPushPermission() === 'granted'}
+              onClick={() => void handlePushOptIn()}
+            >
+              {pushBusy ? tr("Requesting…") : pushOptedIn || getPushPermission() === 'granted' ? tr("Opted In") : tr("Opt-in to Push")}
+            </button>
+          </div>
+        </Panel>
+      )}
       {error && <Notice tone="error">{translateMessage(error)}</Notice>}
       {info && (
         <Notice tone="info">
