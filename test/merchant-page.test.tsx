@@ -1062,6 +1062,7 @@ describe("MerchantPage plan create inline validation (#280)", () => {
     expect(nameInput.getAttribute("aria-describedby")).toBe("plan-name-error");
     expect(publish.disabled).toBe(true);
   });
+});
 /**
  * Issue #538: plan form validates all required fields.
  *
