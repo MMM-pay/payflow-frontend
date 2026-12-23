@@ -30,7 +30,9 @@ import { filterAndSortPlans, type PlanPeriodOption, type PlanSortOption } from "
 import { formatUsdEstimate, formatUsdcEstimate, useXlmUsdPrice } from "@/lib/price";
 import { checkChargeLimit, confirmationFor } from "@/lib/subscribe-confirmation";
 import { observeContractRecord } from "@/lib/contract-compat";
+import { shouldShowConfetti } from "@/lib/first-subscription";
 import { Empty, MerchantAccount, Notice, Panel, SkeletonPlanCards, TimeAgo, TxLink } from "@/components/ui";
+import { ConfettiCelebration } from "@/components/ConfettiCelebration";
 import { useAction } from "@/lib/useAction";
 import { Search } from "@/components/Search";
 import { SubscriberGuide } from "@/components/SubscriberGuide";
@@ -39,6 +41,7 @@ import { ContractVersionNotice } from "@/components/ContractVersionNotice";
 import { DepositCoverageInput } from "@/components/DepositCoverageInput";
 import { LoadingButton } from "@/components/LoadingButton";
 import { Money } from "@/components/Money";
+import { routes } from "@/lib/routes";
 
 /** Remaining seats in words, without inventing a count the source cannot provide. */
 function seatsLabel(plan: ApiPlan, now: number, tr: Translation): string {
@@ -186,7 +189,7 @@ function SubscribeInner() {
       prefetchPlanDetail(planId);
       try {
         if (router && typeof router.prefetch === "function") {
-          router.prefetch(`/subscribe/?plan=${planId}`);
+          router.prefetch(routes.subscribe(planId));
         }
       } catch {
         // ignore
@@ -225,6 +228,7 @@ function SubscribeInner() {
   // tracks that an action is running, not which plan or what it returned.
   const [busy, setBusy] = useState<number | null>(null);
   const [done, setDone] = useState<string | null>(null);
+  const [showConfetti, setShowConfetti] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
   // The key of the last subscribe attempt, kept after it finishes so its
   // failure is still readable once no plan is busy any more.
@@ -486,6 +490,7 @@ function SubscribeInner() {
         amount,
       );
       setDone(hash);
+      if (shouldShowConfetti()) setShowConfetti(true);
       const bal = await payflow.vaultBalance(address ?? config.readSource, address, plan.token);
       setVaultBalances((m) => ({ ...m, [plan.token]: bal }));
     } catch (err) {
@@ -544,7 +549,10 @@ function SubscribeInner() {
       return hash;
     });
     setBusy(null);
-    if (hash) setDone(hash);
+    if (hash) {
+      setDone(hash);
+      if (shouldShowConfetti()) setShowConfetti(true);
+    }
   }
 
   const active = useMemo(() => (plans ?? []).filter((p) => p.active === 1), [plans]);
@@ -628,10 +636,10 @@ function SubscribeInner() {
           {sharedPlan ? sharedPlan.name || tr("Available plans") : tr("Available plans")}
         </h1>
         <p className="mt-1 text-sm text-muted">{tr("Subscribing opens a mandate. Fund your vault on the")}{" "}
-          <Link href="/account" className="text-accent hover:underline">{tr("account page")}</Link>{" "}{tr("or charges will fail for lack of balance.")}</p>
+          <Link href={routes.account()} className="text-accent hover:underline">{tr("account page")}</Link>{" "}{tr("or charges will fail for lack of balance.")}</p>
         {shared.kind === "plan" && (
           <p className="mt-2 text-sm">
-            <Link href="/subscribe/" className="text-accent hover:underline">
+            <Link href={routes.catalogue()} className="text-accent hover:underline">
               {tr("See all plans")}
             </Link>
           </p>
@@ -657,6 +665,9 @@ function SubscribeInner() {
       {/* Announced as soon as it appears: a keyboard or screen-reader user
           should not have to hunt for the reason a subscribe attempt failed. */}
       {error && <Notice tone="error" role="alert">{translateMessage(error)}</Notice>}
+      {showConfetti && (
+        <ConfettiCelebration onDone={() => setShowConfetti(false)} />
+      )}
       {done && (
         <Notice tone="ok" role="status">{tr("Subscribed. Transaction")}{" "}<TxLink hash={done} />
           {doneTrial && (
@@ -668,7 +679,10 @@ function SubscribeInner() {
       )}
 
       {plans === null ? (
+        <div className="space-y-4">
+          <div className="h-12 w-full rounded-lg bg-fg/5 animate-pulse" />
         <SkeletonPlanCards label={tr("Loading plans")} />
+        </div>
       ) : loadFailed ? (
         <Empty
           title={tr("Could not load plans")}
@@ -688,14 +702,14 @@ function SubscribeInner() {
           <Empty
             title={tr("No plans yet")}
             action={
-              <Link href="/merchant" className="btn-primary">{tr("Publish a plan")}</Link>
+              <Link href={routes.merchant()} className="btn-primary">{tr("Publish a plan")}</Link>
             }
           >{tr("Nothing has been published on this deployment yet. Publish a plan from the merchant page — it is written straight to the contract, so it appears here with or without the indexer.")}</Empty>
         ) : (
           <Empty
             title={tr("No active plans right now")}
             action={
-              <Link href="/merchant" className="btn-primary">{tr("Publish a plan")}</Link>
+              <Link href={routes.merchant()} className="btn-primary">{tr("Publish a plan")}</Link>
             }
           >{tr("Every plan on this list is deactivated, so there is nothing to subscribe to at the moment. Check back later, or publish your own plan from the merchant page.")}</Empty>
         )
