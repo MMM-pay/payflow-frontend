@@ -275,11 +275,6 @@ function AccountInner() {
   // is connected or the connected wallet's address differs from the target.
   const isReadOnly = Boolean(targetAddress && (!address || address !== targetAddress));
 
-const [balance, setBalance] = useState<bigint | null>(null);
-  const [mandates, setMandates] = useState<ApiMandate[] | null>(null);
-  const [mandatesUnavailable, setMandatesUnavailable] = useState(false);
-  const [history, setHistory] = useState<ApiVaultEvent[] | null>(null);
-  const [payments, setPayments] = useState<PaymentsState>({ status: "loading" });
   const [pushOptedIn, setPushOptedIn] = useState(false);
   const [pushBusy, setPushBusy] = useState(false);
 
@@ -290,9 +285,6 @@ const [balance, setBalance] = useState<bigint | null>(null);
     setPushOptedIn(granted);
     setPushBusy(false);
   }
-  // Bumped by the history panel's Retry button to re-run the charges fetch.
-  const [paymentsReload, setPaymentsReload] = useState(0);
-  const [indexerAvailable, setIndexerAvailable] = useState(false);
   const [amount, setAmount] = useState("");
   // The wallet reports the native balance through its account state; a
   // balance it has not read yet is null, not zero.
