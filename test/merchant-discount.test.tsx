@@ -92,7 +92,7 @@ vi.mock("@/lib/token", () => ({
   metaFor: () => ({ symbol: "XLM", decimals: 7 }),
   useTokenMetas: () => new Map(),
 }));
-vi.mock("@/lib/toml", () => ({ useOrgName: () => "Acme Payments" }));
+vi.mock("@/lib/toml", () => ({ useOrgName: () => "Acme Payments", useOrgMeta: () => ({ name: "Acme Payments", url: null, urlText: null }) }));
 
 function mandate(overrides: Partial<ApiMandate> = {}): ApiMandate {
   return {

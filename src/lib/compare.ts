@@ -22,7 +22,7 @@ export const COMPARE_LIMIT = 3;
 export const MONTH_SECONDS = 2_592_000;
 
 /** An amount converted to smallest units, or null when the source is malformed. */
-export function parseAmountValue(raw: string | bigint | null | undefined): bigint | null {
+function parseAmountValue(raw: string | bigint | null | undefined): bigint | null {
   if (typeof raw === "bigint") return raw >= 0n ? raw : null;
   if (typeof raw !== "string" || raw.trim() === "") return null;
   try {

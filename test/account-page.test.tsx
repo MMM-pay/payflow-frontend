@@ -109,7 +109,7 @@ vi.mock("@/lib/chain", async (importOriginal) => {
 });
 // Merchant names come from Horizon + stellar.toml; the page must render
 // without either, so the resolver is pinned to "no name published".
-vi.mock("@/lib/toml", () => ({ useOrgName: () => null }));
+vi.mock("@/lib/toml", () => ({ useOrgName: () => null, useOrgMeta: () => ({ name: null, url: null, urlText: null }) }));
 
 // Pinned so the page has a token contract to ask about. Without it the token
 // id is "" in tests and every amount falls back to native XLM.
