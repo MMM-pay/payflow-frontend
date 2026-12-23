@@ -1139,7 +1139,7 @@
   "Copy connected wallet address": "Copy connected wallet address",
   "Disconnect": "Disconnect",
   "Wallet address copied": "Wallet address copied",
-"Could not copy the wallet address": "Could not copy the wallet address",
+  "Could not copy the wallet address": "Could not copy the wallet address",
   "Plan comparison table": "Plan comparison table",
   "Trial": "Trial",
   "Max charges": "Max charges",
@@ -1170,5 +1170,13 @@
   "Deactivate all active mandates?": "Deactivate all active mandates?",
   "Active mandates to cancel: {0}": "Active mandates to cancel: {0}",
   "This will immediately terminate all active mandates for plan #{0}. Subscribers will no longer be charged.": "This will immediately terminate all active mandates for plan #{0}. Subscribers will no longer be charged.",
-  "Deactivating mandates… Please wait.": "Deactivating mandates… Please wait."
+  "Deactivating mandates… Please wait.": "Deactivating mandates… Please wait.",
+  "Schedule activation (optional)": "Schedule activation (optional)",
+  "Activates in {0} hours": "Activates in {0} hours",
+  "Activation time is in the past.": "Activation time is in the past.",
+  "Scheduling…": "Scheduling…",
+  "Schedule plan": "Schedule plan",
+  "Revenue view": "Revenue view",
+  "Net (after fees)": "Net (after fees)",
+  "Gross": "Gross"
 }
