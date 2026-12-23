@@ -38,6 +38,7 @@ import { ContractVersionNotice } from "@/components/ContractVersionNotice";
 import { DepositCoverageInput } from "@/components/DepositCoverageInput";
 import { LoadingButton } from "@/components/LoadingButton";
 import { Money } from "@/components/Money";
+import { routes } from "@/lib/routes";
 
 /** Remaining seats in words, without inventing a count the source cannot provide. */
 function seatsLabel(plan: ApiPlan, now: number, tr: Translation): string {
@@ -181,7 +182,7 @@ function SubscribeInner() {
     (planId: number) => {
       try {
         if (router && typeof router.prefetch === "function") {
-          router.prefetch(`/subscribe/?plan=${planId}`);
+          router.prefetch(routes.subscribe(planId));
         }
       } catch {
         // ignore
@@ -623,10 +624,10 @@ function SubscribeInner() {
           {sharedPlan ? sharedPlan.name || tr("Available plans") : tr("Available plans")}
         </h1>
         <p className="mt-1 text-sm text-muted">{tr("Subscribing opens a mandate. Fund your vault on the")}{" "}
-          <Link href="/account" className="text-accent hover:underline">{tr("account page")}</Link>{" "}{tr("or charges will fail for lack of balance.")}</p>
+          <Link href={routes.account()} className="text-accent hover:underline">{tr("account page")}</Link>{" "}{tr("or charges will fail for lack of balance.")}</p>
         {shared.kind === "plan" && (
           <p className="mt-2 text-sm">
-            <Link href="/subscribe/" className="text-accent hover:underline">
+            <Link href={routes.catalogue()} className="text-accent hover:underline">
               {tr("See all plans")}
             </Link>
           </p>
@@ -663,7 +664,10 @@ function SubscribeInner() {
       )}
 
       {plans === null ? (
+        <div className="space-y-4">
+          <div className="h-12 w-full rounded-lg bg-fg/5 animate-pulse" />
         <SkeletonPlanCards label={tr("Loading plans")} />
+        </div>
       ) : loadFailed ? (
         <Empty
           title={tr("Could not load plans")}
@@ -683,14 +687,14 @@ function SubscribeInner() {
           <Empty
             title={tr("No plans yet")}
             action={
-              <Link href="/merchant" className="btn-primary">{tr("Publish a plan")}</Link>
+              <Link href={routes.merchant()} className="btn-primary">{tr("Publish a plan")}</Link>
             }
           >{tr("Nothing has been published on this deployment yet. Publish a plan from the merchant page — it is written straight to the contract, so it appears here with or without the indexer.")}</Empty>
         ) : (
           <Empty
             title={tr("No active plans right now")}
             action={
-              <Link href="/merchant" className="btn-primary">{tr("Publish a plan")}</Link>
+              <Link href={routes.merchant()} className="btn-primary">{tr("Publish a plan")}</Link>
             }
           >{tr("Every plan on this list is deactivated, so there is nothing to subscribe to at the moment. Check back later, or publish your own plan from the merchant page.")}</Empty>
         )

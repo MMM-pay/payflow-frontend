@@ -1159,5 +1159,18 @@
   "Change type": "Änderungsart",
   "Old value": "Alter Wert",
   "New value": "Neuer Wert",
-  "Plan audit log entries": "Einträge des Plan-Prüfprotokolls"
+  "Plan audit log entries": "Einträge des Plan-Prüfprotokolls",
+  "Plan comparison table": "Tarifvergleich",
+  "Trial": "Testphase",
+  "Max charges": "Max. Abbuchungen",
+  "Action": "Aktion",
+  "Max charges for {name}": "Max. Abbuchungen für {name}",
+  "Subscribing...": "Abonnieren...",
+  "Signup Cohort": "Anmeldekohorte",
+  "Month {0}": "Monat {0}",
+  "Live Preview": "Live-Vorschau",
+  "Desktop": "Desktop",
+  "Mobile": "Mobil",
+  "Plan subscribe page live preview": "Live-Vorschau der Abonnementseite des Tarifs",
+  "We couldn't load this section.": "Dieser Bereich konnte nicht geladen werden."
 }

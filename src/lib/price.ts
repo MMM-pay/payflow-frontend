@@ -10,11 +10,11 @@ import { useReducedData } from "./useReducedData";
  */
 export const REFLECTOR_TESTNET_ORACLE =
   "CCYOZJCOPG34LLQQ7N24YXBM7LL62R7ONMZ3G6WZAAYPB5OYKOMJRN63";
-export const REFLECTOR_MAINNET_ORACLE =
+const REFLECTOR_MAINNET_ORACLE =
   "CAFJZQWSED6YAWZU3GWRTOCNPPCGBN32L7QV43XX5LZLFTK6JLN34DLN";
 
 /** Cache time-to-live for the fetched oracle price in milliseconds (60 seconds). */
-export const PRICE_CACHE_TTL_MS = 60_000;
+const PRICE_CACHE_TTL_MS = 60_000;
 
 export interface OraclePrice {
   price: bigint;
@@ -69,7 +69,7 @@ export function clearPriceCache(): void {
  * Caches the response in memory for 60 seconds to avoid repeating RPC calls on every render.
  * Returns null if the oracle contract is unreachable, unconfigured, or errors.
  */
-export async function fetchXlmUsdPrice(options?: {
+async function fetchXlmUsdPrice(options?: {
   rpcUrl?: string;
   networkPassphrase?: string;
   oracleId?: string;
@@ -257,49 +257,4 @@ export function useXlmUsdPrice(options?: { enabled?: boolean }) {
     skippedForReducedData: reducedData && !manualLoad && !cachedPrice,
     loadPrice: () => setManualLoad(true),
   };
-}
-
-/**
- * React hook to compute the estimated USD value for an amount.
- *
- * Returns null when the oracle is unavailable, token is not supported,
- * or amount is null/empty.
- */
-export function useUsdEstimate(
-  amountStroops: bigint | string | number | null | undefined,
-  tokenSymbol?: string,
-  tokenDecimals = 7,
-): string | null {
-  const { priceData } = useXlmUsdPrice();
-
-  if (amountStroops === null || amountStroops === undefined || amountStroops === "") {
-    return null;
-  }
-
-  const sym = (tokenSymbol ?? "XLM").toUpperCase();
-
-  // If token is USDC, 1 USDC ≈ $1.00 USD
-  if (sym === "USDC") {
-    try {
-      return formatUsdcEstimate(amountStroops, tokenDecimals);
-    } catch {
-      return null;
-    }
-  }
-
-  // For XLM, read from Reflector oracle
-  if (sym === "XLM" && priceData) {
-    try {
-      return formatUsdEstimate(
-        amountStroops,
-        priceData.price,
-        priceData.decimals,
-        tokenDecimals,
-      );
-    } catch {
-      return null;
-    }
-  }
-
-  return null;
 }

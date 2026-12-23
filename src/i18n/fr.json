@@ -1159,5 +1159,18 @@
   "Change type": "Type de modification",
   "Old value": "Ancienne valeur",
   "New value": "Nouvelle valeur",
-  "Plan audit log entries": "Entrées du journal d’audit des offres"
+  "Plan audit log entries": "Entrées du journal d’audit des offres",
+  "Plan comparison table": "Tableau comparatif des offres",
+  "Trial": "Essai",
+  "Max charges": "Prélèvements max.",
+  "Action": "Action",
+  "Max charges for {name}": "Prélèvements max. pour {name}",
+  "Subscribing...": "Abonnement en cours...",
+  "Signup Cohort": "Cohorte d’inscription",
+  "Month {0}": "Mois {0}",
+  "Live Preview": "Aperçu en direct",
+  "Desktop": "Ordinateur",
+  "Mobile": "Mobile",
+  "Plan subscribe page live preview": "Aperçu en direct de la page d’abonnement à l’offre",
+  "We couldn't load this section.": "Nous n’avons pas pu charger cette section."
 }

@@ -13,7 +13,7 @@
     "build-storybook": "storybook build",
     "start": "next start",
     "lint": "eslint .",
-    "check:unused": "knip --include exports,types,dependencies --max-issues 68",
+    "check:unused": "knip --include exports,types,dependencies",
     "typecheck": "tsc --noEmit",
     "test": "vitest run --coverage",
     "test:watch": "vitest",
