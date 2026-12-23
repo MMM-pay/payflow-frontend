@@ -22,6 +22,7 @@ import { Money } from "@/components/Money";
 import { InfoTip } from "@/components/Tooltip";
 import { cursorPage, TABLE_PAGE_SIZE } from "@/lib/pagination";
 import { metaFor, useTokenMetas } from "@/lib/token";
+import { routes } from "@/lib/routes";
 
 const PaginationControl = lazy(() =>
   import("@/components/Pagination").then((module) => ({
@@ -307,7 +308,7 @@ export function PlanPageClient({ planId }: PlanPageClientProps) {
               <tbody>
                 {visibleCharges.map((c) => (
                   <tr key={c.txHash} className="border-t border-edge">
-                    <td className="py-2">{c.mandateId}</td>
+                    <th scope="row" className="py-2 text-start font-normal">{c.mandateId}</th>
                     <td className="py-2">
                       <AddressDisplay value={c.subscriber} />
                     </td>
@@ -338,7 +339,7 @@ export function PlanPageClient({ planId }: PlanPageClientProps) {
 
       <Panel id="plan-subscribe" title={tr("Subscribe to this plan")}>
         <p className="text-sm text-muted">{tr("Open a mandate against this plan. Fund your vault on the")}{" "}
-          <Link href="/account" className="text-accent hover:underline">{tr("account page")}</Link>{" "}{tr("first, or charges will fail for lack of balance.")}</p>
+          <Link href={routes.account()} className="text-accent hover:underline">{tr("account page")}</Link>{" "}{tr("first, or charges will fail for lack of balance.")}</p>
         {unavailable && <p id="plan-availability" className="text-sm text-muted">{unavailable}</p>}
         <div className="flex flex-wrap items-end gap-3">
           <div className="max-[359px]:w-full max-[359px]:min-w-0 min-w-[12rem] flex-1">

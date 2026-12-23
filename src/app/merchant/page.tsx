@@ -1,6 +1,7 @@
 "use client";
 
 import { useI18n } from "@/i18n/provider";
+import { useMerchantData } from "@/hooks/useMerchantData";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
@@ -56,7 +57,6 @@ import {
   type MerchantProfile,
 } from "@/lib/profile";
 import { useWallet } from "@/lib/wallet";
-import { useStream } from "@/lib/stream";
 import{ feeSplit, fromStroops, type FeeSplit, type TokenMeta } from "@/lib/format";
 import { metaFor, useTokenMetas } from "@/lib/token";
 import { supportsTrials, TRIAL_OPTIONS } from "@/lib/trial";
@@ -96,6 +96,7 @@ import { NotificationCentre } from "@/components/NotificationCentre";
 import { evaluateMerchantNotifications } from "@/lib/notifications";
 import { planLink } from "@/lib/share";
 import { buildEmbedSnippet } from "@/lib/embed";
+import { routes } from "@/lib/routes";
 
 function RevenueChartSkeleton() {
   const { t: tr } = useI18n();
@@ -410,7 +411,7 @@ function ChargeAttemptsHistory({
         aria-expanded={expanded}
         aria-controls={`attempts-${mandateId}`}
       >
-        {expanded ? "▼" : "▶"}{" "}{tr("Charge attempt history")}</button>
+        <span aria-hidden="true">{expanded ? "▼" : "▶"}</span>{" "}{tr("Charge attempt history")}</button>
       {expanded && (
         <div id={`attempts-${mandateId}`} className="mt-2 rounded-lg border border-edge p-3">
           {loading ? (
@@ -961,7 +962,6 @@ function RefundForm({
 export default function MerchantPage() {
   const { checkAmount, t: tr, formatPeriod, translateMessage, unitLabel, trialBadge, formatTokenValue, discountBadge, formatUsdString, formatNumber } = useI18n();
   const { address, networkMismatch, signXdr, connect, connecting } = useWallet();
-  const [plans, setPlans] = useState<ApiPlan[] | null>(null);
   // Filter state for the merchant's own plan listing. Search is by name, the
   // token filter narrows the same list, and the active/archive tab decides
   // whether live or deactivated plans are shown.
@@ -970,8 +970,6 @@ export default function MerchantPage() {
   // Deactivated plans live in their own tab instead of being mixed into the
   // listing merchants use to manage live plans.
   const [planView, setPlanView] = useState<"active" | "archive">("active");
-  const [mandates, setMandates] = useState<ApiMandate[] | null>(null);
-  const [unpaidMandates, setUnpaidMandates] = useState<import("@/lib/chain").UnpaidMandate[] | null>(null);
   const [subscribersTab, setSubscribersTab] = useState<"all" | "unpaid">("all");
   // Filters for the subscriber list: a plan id as a string, or "all".
   const [subscriberPlan, setSubscriberPlan] = useState("all");
@@ -1030,6 +1028,7 @@ export default function MerchantPage() {
   const [periodCount, setPeriodCount] = useState("");
   const [periodUnit, setPeriodUnit] = useState("day");
   const [trial, setTrial] = useState(0);
+  const [activateAt, setActivateAt] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
   // Ending is permanent, so the End button asks for a second click.
   const [confirmEnd, setConfirmEnd] = useState<number | null>(null);
@@ -1083,9 +1082,6 @@ export default function MerchantPage() {
 
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
-  // When the projections on this page were last received, for staleness.
-  const [lastLoadedAt, setLastLoadedAt] = useState<number | null>(null);
-  const [refreshing, setRefreshing] = useState(false);
   // Ids of mandates ticked for the "End selected" batch action.
   const [selected, setSelected] = useState<Set<number>>(new Set());
   // Whether the batch-end confirmation dialog is open.
@@ -1127,9 +1123,33 @@ export default function MerchantPage() {
   const [profile, setProfile] = useState<MerchantProfile>(emptyProfile);
   const [profileSupported, setProfileSupported] = useState(false);
 
-  // Track who paused each mandate: "subscriber" | "merchant" | undefined
-  // Updated by the SSE stream when available.
-  const [pausedBy, setPausedBy] = useState<Map<number, "subscriber" | "merchant">>(new Map());
+  const onMandatesLoaded = useCallback((rows: ApiMandate[]) => {
+    // Drop selections for mandates that no longer exist or are no longer endable.
+    const endableIds = new Set(rows.filter(endable).map((r) => r.id));
+    setSelected((prev) => new Set([...prev].filter((id) => endableIds.has(id))));
+    // Export selection follows the same rule: a mandate that vanished from a
+    // refresh must not be exported from stale state.
+    const mandateIds = new Set(rows.map((r) => r.id));
+    setExportSelected((prev) => new Set([...prev].filter((id) => mandateIds.has(id))));
+  }, []);
+
+  const {
+    plans,
+    mandates,
+    unpaidMandates,
+    summary,
+    planStats,
+    balances,
+    mandateTotal,
+    mandatesComplete,
+    moreBusy,
+    moreError,
+    lastLoadedAt,
+    refreshing,
+    pausedBy,
+    load,
+    loadMoreMandates,
+  } = useMerchantData({ address, onMandatesLoaded });
 
   const tokens: readonly ConfiguredToken[] =
     (config as unknown as { tokens?: ConfiguredToken[] }).tokens ?? DEFAULT_TOKENS;
@@ -2446,6 +2466,26 @@ export default function MerchantPage() {
               </select>
             </div>
           )}
+          <div className="max-[359px]:w-full max-[359px]:min-w-0 min-w-[14rem] flex-1">
+            <label className="label" htmlFor="activate-at">{tr("Schedule activation (optional)")}</label>
+            <input
+              id="activate-at"
+              type="datetime-local"
+              className="input"
+              value={activateAt}
+              onChange={(e) => setActivateAt(e.target.value)}
+              disabled={busy !== null}
+            />
+            {activateAt && (() => {
+              const ms = new Date(activateAt).getTime() - Date.now();
+              const hours = Math.round(ms / 3_600_000);
+              return (
+                <p className="mt-1 text-xs text-muted">
+                  {hours > 0 ? tr("Activates in {0} hours", { "0": String(hours) }) : tr("Activation time is in the past.")}
+                </p>
+              );
+            })()}
+          </div>
           <button
             type="button"
             className="btn-primary"
@@ -2476,6 +2516,31 @@ export default function MerchantPage() {
           >
             {busy === "create" ?tr("Publishing…") :tr("Publish plan")}
           </button>
+          {activateAt && (
+            <button
+              type="button"
+              className="btn-secondary"
+              disabled={
+                busy !== null || networkMismatch || nameTooLong || !priceCheck.ok || !periodCheck.ok
+              }
+              onClick={() => {
+                if (!priceCheck.ok || !periodCheck.ok) return;
+                const activateAtSeconds = BigInt(Math.floor(new Date(activateAt).getTime() / 1000));
+                void run("schedule", () =>
+                  payflow.schedulePlan(address, signXdr, {
+                    token: selectedToken,
+                    amount: priceCheck.stroops,
+                    period: periodCheck.seconds,
+                    name: name.trim(),
+                    activate_at: activateAtSeconds,
+                    ...(trialSupported ? { trial } : {}),
+                  }),
+                );
+              }}
+            >
+              {busy === "schedule" ? tr("Scheduling…") : tr("Schedule plan")}
+            </button>
+          )}
         </div>
 
         <p
@@ -2508,7 +2573,7 @@ export default function MerchantPage() {
           <>
             <div className="flex items-center gap-2">
               <Link
-                href={`/m/?address=${address}`}
+                href={routes.merchantPublic(address)}
                 className="btn-ghost whitespace-nowrap"
                 onClick={() => {
                   try {
@@ -3224,7 +3289,7 @@ export default function MerchantPage() {
                           aria-label={tr("Select subscription #{0} for export", { "0": m.id })}
                         />
                         <Link
-                          href={`/mandates/?id=${m.id}`}
+                          href={routes.mandate(m.id)}
                           className="font-medium hover:underline text-soft focus:outline-none focus:ring-1 focus:ring-accent rounded"
                         >
                           #{m.id}
@@ -3546,7 +3611,7 @@ export default function MerchantPage() {
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-2">
                           <Link
-                            href={`/mandates/?id=${m.id}`}
+                            href={routes.mandate(m.id)}
                             className="font-medium hover:underline text-soft focus:outline-none focus:ring-1 focus:ring-accent rounded"
                           >
                             #{m.id}

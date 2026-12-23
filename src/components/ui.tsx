@@ -8,8 +8,9 @@ import { CopyButton } from "@/components/CopyButton";
 import { Tooltip } from "@/components/Tooltip";
 import { explorerBase } from "@/lib/config";
 import{ shortAddress } from "@/lib/format";
+import { identiconFor } from "@/lib/identicon";
 import { LABEL_MAX_LENGTH, saveLabel, useAddressLabel } from "@/lib/labels";
-import { useOrgName } from "@/lib/toml";
+import { useOrgMeta } from "@/lib/toml";
 
 export function Panel({
   id,
@@ -277,6 +278,41 @@ export function Badge({ status }: { status: string }) {
 }
 
 /**
+ * A small deterministic identicon derived from an address (issue #193).
+ * Purely decorative: `aria-hidden` keeps it out of screen-reader output, and
+ * the exact address remains available in the adjacent link.
+ */
+function Identicon({
+  value,
+  className = "h-4 w-4",
+}: {
+  value: string;
+  className?: string;
+}) {
+  const { size, color, cells } = identiconFor(value);
+  return (
+    <svg
+      viewBox={`0 0 ${size} ${size}`}
+      className={`shrink-0 rounded-sm ${className}`}
+      aria-hidden="true"
+      focusable="false"
+      shapeRendering="crispEdges"
+    >
+      {cells.map((cell) => (
+        <rect
+          key={`${cell.x}-${cell.y}`}
+          x={cell.x}
+          y={cell.y}
+          width="1"
+          height="1"
+          fill={color}
+        />
+      ))}
+    </svg>
+  );
+}
+
+/**
  * An address with an optional label the reader gave it.
  *
  * The label lives only in this browser (see `lib/labels`), so it works with
@@ -343,6 +379,7 @@ export function AddressLink({
             </span>
           </span>
         )}
+        <Identicon value={value} />
         <a
           href={`${base}/${kind}/${value}`}
           target="_blank"
@@ -470,8 +507,8 @@ export function MerchantAccount({
   resolvedName?: string | null;
 }) {
   const { t: tr } = useI18n();
-  const lookedUpName = useOrgName(resolvedName === undefined ? value : null);
-  const name = resolvedName ?? lookedUpName;
+  const meta = useOrgMeta(resolvedName === undefined ? value : null);
+  const name = resolvedName ?? meta.name;
   return (
     <span className="inline-flex max-w-full flex-wrap items-center gap-x-1.5 align-middle">
       {name && (
@@ -483,6 +520,23 @@ export function MerchantAccount({
           <span className="sr-only">{" "}{tr("(self-declared merchant name)")}</span>
         </span>
       )}
+      {meta.url && meta.urlText ? (
+        <a
+          href={meta.url}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="max-w-full truncate text-muted underline-offset-2 hover:text-accent hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+          title={tr("Self-declared by the merchant in their stellar.toml")}
+        >
+          {meta.urlText}
+          <span className="sr-only">{tr("(opens in a new tab)")}</span>
+        </a>
+      ) : meta.urlText ? (
+        // An unsafe or non-https ORG_URL stays visible as plain text, never a link.
+        <span className="max-w-full truncate text-muted" title={meta.urlText}>
+          {meta.urlText}
+        </span>
+      ) : null}
       <AddressLink value={value} />
     </span>
   );
