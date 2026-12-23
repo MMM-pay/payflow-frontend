@@ -5,7 +5,7 @@ import { useI18n } from "@/i18n/provider";
 import { api, type ApiUpcomingCharge } from "@/lib/api";
 import { Empty, Panel, SkeletonRows } from "./ui";
 import { Money } from "./Money";
-import { useUsdEstimate } from "@/lib/price";
+import { formatUsdEstimate, formatUsdcEstimate, useXlmUsdPrice } from "@/lib/price";
 import { useTokenMetas } from "@/lib/token";
 import type { TokenMeta } from "@/lib/format";
 
@@ -24,7 +24,18 @@ const XLM_META: TokenMeta = { symbol: "XLM", decimals: 7 };
 function ChargeRow({ charge, metas }: { charge: ApiUpcomingCharge; metas: Map<string, TokenMeta> }) {
   const { t: tr, formatDate } = useI18n();
   const meta = metas.get(charge.token) ?? XLM_META;
-  const usd = useUsdEstimate(BigInt(charge.amount), meta.symbol, meta.decimals);
+  const { priceData: xlmPrice } = useXlmUsdPrice();
+  const sym = meta.symbol.toUpperCase();
+  let usd: string | null = null;
+  try {
+    if (sym === "USDC") {
+      usd = formatUsdcEstimate(BigInt(charge.amount), meta.decimals);
+    } else if (sym === "XLM" && xlmPrice) {
+      usd = formatUsdEstimate(BigInt(charge.amount), xlmPrice.price, xlmPrice.decimals, meta.decimals);
+    }
+  } catch {
+    usd = null;
+  }
 
   return (
     <tr className="border-b border-edge/50 last:border-0">
