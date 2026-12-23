@@ -1135,5 +1135,18 @@
   "Copy connected wallet address": "Copy connected wallet address",
   "Disconnect": "Disconnect",
   "Wallet address copied": "Wallet address copied",
-  "Could not copy the wallet address": "Could not copy the wallet address"
+  "Could not copy the wallet address": "Could not copy the wallet address",
+  "Plan comparison table": "Plan comparison table",
+  "Trial": "Trial",
+  "Max charges": "Max charges",
+  "Action": "Action",
+  "Max charges for {name}": "Max charges for {name}",
+  "Subscribing...": "Subscribing...",
+  "Signup Cohort": "Signup Cohort",
+  "Month {0}": "Month {0}",
+  "Live Preview": "Live Preview",
+  "Desktop": "Desktop",
+  "Mobile": "Mobile",
+  "Plan subscribe page live preview": "Plan subscribe page live preview",
+  "We couldn't load this section.": "We couldn't load this section."
 }

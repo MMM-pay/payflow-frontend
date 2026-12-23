@@ -125,9 +125,3 @@ export function useTokenMetas(tokens: readonly string[]): Map<string, TokenMeta>
 
   return metas;
 }
-
-/** `useTokenMetas` for a page that only ever deals in one token. */
-export function useTokenMeta(token: string | undefined | null): TokenMeta {
-  const list = useMemo(() => (token ? [token] : []), [token]);
-  return metaFor(useTokenMetas(list), token);
-}

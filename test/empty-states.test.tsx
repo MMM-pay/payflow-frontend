@@ -99,7 +99,7 @@ vi.mock("@/lib/token", () => ({
   metaFor: () => ({ symbol: "XLM", decimals: 7 }),
   useTokenMetas: () => new Map(),
 }));
-vi.mock("@/lib/toml", () => ({ useOrgName: () => null }));
+vi.mock("@/lib/toml", () => ({ useOrgName: () => null, useOrgMeta: () => ({ name: null, url: null, urlText: null }) }));
 vi.mock("@/lib/payflow", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/payflow")>()),
   payflow: payflowMock,

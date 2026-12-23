@@ -9,6 +9,7 @@ import { AddressLink, Notice, Skeleton, TxLink } from "@/components/ui";
 import { Money } from "@/components/Money";
 import { copyToClipboard } from "@/lib/clipboard";
 import { downloadReceipt, loadReceipt, parseReceiptParams, receiptShareUrl, type ReceiptData } from "@/lib/receipt";
+import { routes } from "@/lib/routes";
 
 function ReceiptSkeleton() {
   const { t: tr } = useI18n();
@@ -86,7 +87,7 @@ function ReceiptContent() {
       <div className="mx-auto max-w-2xl space-y-6 py-6">
         <div className="flex items-center justify-between print:hidden">
           <Link
-            href="/"
+            href={routes.home()}
             className="text-sm text-muted transition hover:text-fg focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
           >{tr("← Back to overview")}</Link>
         </div>
@@ -118,7 +119,7 @@ function ReceiptContent() {
       {/* Action controls (screen only) */}
       <div className="flex flex-wrap items-center justify-between gap-3 print:hidden">
         <Link
-          href="/"
+          href={routes.home()}
           className="text-sm text-muted transition hover:text-fg focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
         >{tr("← Back to overview")}</Link>
         <div className="flex flex-wrap items-center gap-2">
@@ -277,6 +278,7 @@ function ReceiptContent() {
         <section className="border-t border-edge py-4 print:border-slate-300 print:py-3">
           <h2 className="sr-only">{tr("Payment breakdown")}</h2>
           <table className="w-full text-sm print:text-xs">
+            <caption className="sr-only">{tr("Payment breakdown")}</caption>
             <thead>
               <tr className="border-b border-edge text-start text-xs uppercase tracking-wider text-muted print:border-slate-300 print:text-slate-500">
                 <th scope="col" className="pb-2 font-medium">{tr("Description")}</th>
@@ -285,20 +287,20 @@ function ReceiptContent() {
             </thead>
             <tbody className="divide-y divide-edge print:divide-slate-200">
               <tr>
-                <td className="py-2.5 text-muted print:text-slate-700">{tr("Subscription charge (Mandate #")}{receipt.mandateId})
-                </td>
+                <th scope="row" className="py-2.5 text-start font-normal text-muted print:text-slate-700">{tr("Subscription charge (Mandate #")}{receipt.mandateId})
+                </th>
                 <td className="py-2.5 text-right font-mono text-soft print:text-black tabular-nums">
                   <Money amount={receipt.gross} meta={receipt.tokenMeta} className="print:text-black" />
                 </td>
               </tr>
               <tr>
-                <td className="py-2 text-muted print:text-slate-700">{tr("Protocol fee")}</td>
+                <th scope="row" className="py-2 text-start font-normal text-muted print:text-slate-700">{tr("Protocol fee")}</th>
                 <td className="py-2 text-end font-mono text-muted print:text-slate-600 tabular-nums">
                   <Money amount={-receipt.fee} meta={receipt.tokenMeta} className="print:text-black" />
                 </td>
               </tr>
               <tr>
-                <td className="py-2 text-muted print:text-slate-700">{tr("Net payout to merchant")}</td>
+                <th scope="row" className="py-2 text-start font-normal text-muted print:text-slate-700">{tr("Net payout to merchant")}</th>
                 <td className="py-2 text-end font-mono text-muted print:text-slate-600 tabular-nums">
                   <Money amount={receipt.net} meta={receipt.tokenMeta} className="print:text-black" />
                 </td>
