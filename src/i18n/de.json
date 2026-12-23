@@ -1148,5 +1148,13 @@
   "Desktop": "Desktop",
   "Mobile": "Mobil",
   "Plan subscribe page live preview": "Live-Vorschau der Abonnementseite des Tarifs",
-  "We couldn't load this section.": "Dieser Bereich konnte nicht geladen werden."
+  "We couldn't load this section.": "Dieser Bereich konnte nicht geladen werden.",
+  "Schedule activation (optional)": "Aktivierung planen (optional)",
+  "Activates in {0} hours": "Aktiviert sich in {0} Stunden",
+  "Activation time is in the past.": "Der Aktivierungszeitpunkt liegt in der Vergangenheit.",
+  "Scheduling…": "Wird geplant…",
+  "Schedule plan": "Angebot planen",
+  "Revenue view": "Einnahmenansicht",
+  "Net (after fees)": "Netto (nach Gebühren)",
+  "Gross": "Brutto"
 }
