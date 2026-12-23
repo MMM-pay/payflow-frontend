@@ -38,10 +38,6 @@ function dateTimeFormatterFor(locale: Locale, options: Intl.DateTimeFormatOption
   return formatter;
 }
 
-function dateTimeFormatterFor(locale: Locale, options: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
-  return new Intl.DateTimeFormat(localeTag(locale), options);
-}
-
 export function formatNumber(value: number | bigint, locale: Locale): string {
   return numberFormatterFor(locale).format(value);
 }
