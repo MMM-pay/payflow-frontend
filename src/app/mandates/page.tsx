@@ -13,7 +13,7 @@ import { mandateIsPastDue, mandatePastDueUntil, mandateStatus, type Plan } from 
 // stays out of this route's first-load bundle.
 import { payflow } from "@/lib/lazy-payflow";
 import { useWallet } from "@/lib/wallet";
-import { fromStroops } from "@/lib/format";
+
 import { metaFor, useTokenMetas } from "@/lib/token";
 import { discountBps, discountedAmount, remainingDiscountCharges } from "@/lib/discount";
 import {
@@ -45,9 +45,10 @@ const PaginationControl = lazy(() =>
 );
 import { cursorPage, TABLE_PAGE_SIZE } from "@/lib/pagination";
 import { Money } from "@/components/Money";
+import { routes } from "@/lib/routes";
 
 function MandateDetailsInner() {
-  const { t: tr, formatPeriod, formatAmount, translateMessage, formatTokenValue, formatNumber } = useI18n();
+  const { t: tr, formatPeriod, translateMessage, formatNumber } = useI18n();
   const searchParams = useSearchParams();
   const idParam = searchParams?.get("id");
   const mandateId =
@@ -181,7 +182,7 @@ function MandateDetailsInner() {
         <Empty
           title={tr("No mandate specified")}
           action={
-            <Link href="/account" className="btn-primary">{tr("Go to my account")}</Link>
+            <Link href={routes.account()} className="btn-primary">{tr("Go to my account")}</Link>
           }
         >{tr("Please provide a mandate ID in the URL, for example:")}{" "}<code>/mandates/?id=1</code>
         </Empty>
@@ -209,7 +210,7 @@ function MandateDetailsInner() {
                   {tr("Retry")}
                 </button>
               )}
-              <Link href="/account" className="btn-primary">{tr("Go to my account")}</Link>
+              <Link href={routes.account()} className="btn-primary">{tr("Go to my account")}</Link>
             </>
           }
         >{error
@@ -252,7 +253,7 @@ function MandateDetailsInner() {
           <p className="mt-1 text-sm text-muted">
             {plan?.name ? (
               <>{tr("Subscription to")}{" "}
-                <Link href={`/plans/${mandate.plan_id}`} className="text-accent hover:underline">
+                <Link href={routes.plan(mandate.plan_id)} className="text-accent hover:underline">
                   {plan.name}
                 </Link>
               </>
@@ -262,8 +263,8 @@ function MandateDetailsInner() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <Link href="/account" className="btn-ghost text-sm">{tr("My account")}</Link>
-          <Link href="/merchant" className="btn-ghost text-sm">{tr("Merchant dashboard")}</Link>
+          <Link href={routes.account()} className="btn-ghost text-sm">{tr("My account")}</Link>
+          <Link href={routes.merchant()} className="btn-ghost text-sm">{tr("Merchant dashboard")}</Link>
         </div>
       </div>
 
@@ -543,9 +544,9 @@ function MandateDetailsInner() {
               <tbody className="divide-y divide-edge">
                 {visibleCharges.map((c) => (
                   <tr key={c.tx_hash} className="hover:bg-surface/50">
-                    <td className="py-3 pe-4 tabular-nums">
+                    <th scope="row" className="py-3 pe-4 text-start font-normal tabular-nums">
                       #{c.ledger}
-                    </td>
+                    </th>
                     <td className="py-3 px-4 tabular-nums">
                       #{formatNumber(c.charges_made)}
                     </td>

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import ReceiptPage from "@/app/receipt/page";
 import type { ReceiptData } from "@/lib/receipt";
 import { XLM } from "@/lib/format";
@@ -103,6 +103,20 @@ describe("ReceiptPage component", () => {
     expect(amounts.filter((amount) => amount === "2.5 XLM")).toHaveLength(2);
     expect(amounts).toContain("minus 0.025 XLM");
     expect(amounts).toContain("2.475 XLM");
+
+    // The breakdown is a named semantic table with column and row headers.
+    const breakdown = screen.getByRole("table", { name: "Payment breakdown" });
+    const columnHeaders = within(breakdown).getAllByRole("columnheader");
+    expect(columnHeaders.map((header) => header.textContent)).toEqual(["Description", "Amount"]);
+    expect(columnHeaders.every((header) => header.getAttribute("scope") === "col")).toBe(true);
+    const rowHeaders = within(breakdown).getAllByRole("rowheader");
+    expect(rowHeaders.map((header) => header.textContent)).toEqual([
+      "Subscription charge (Mandate #7)",
+      "Protocol fee",
+      "Net payout to merchant",
+      "Total Paid",
+    ]);
+    expect(rowHeaders.every((header) => header.getAttribute("scope") === "row")).toBe(true);
 
     // Print button
     const printBtn = screen.getByRole("button", { name: /Print this receipt/i });

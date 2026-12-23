@@ -19,7 +19,7 @@ import { trialSeconds, type HasTrial } from "./trial";
  */
 
 /** The plan fields the summary reads, from the indexer or from contract state. */
-export interface ConfirmationPlan extends HasTrial {
+interface ConfirmationPlan extends HasTrial {
   /** Price of one charge, in the token's smallest unit, as a decimal string. */
   amount: string | bigint;
   /** Seconds between charges. */

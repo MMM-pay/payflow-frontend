@@ -814,7 +814,7 @@ describe("WalletProvider connection and signing lifecycle", () => {
     await expect(result.current.signXdr("SECOND", "deposit tokens into a vault")).rejects.toThrow(
       "already in progress",
     );
-    expect(result.current.signing).toBe(true);
+    await waitFor(() => expect(result.current.signing).toBe(true));
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     await rejected;
 

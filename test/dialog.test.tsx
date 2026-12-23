@@ -3,6 +3,7 @@ import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { Dialog } from "@/components/Dialog";
+import { ConfirmDialog } from "@/components/ConfirmDialog";
 
 /**
  * Focus behaviour for `Dialog` (issue #83), which is the acceptance criterion:
@@ -334,6 +335,71 @@ describe("Dialog dismissal", () => {
     const event = new MouseEvent("mousedown", { bubbles: true, cancelable: true });
     backdrop.dispatchEvent(event);
     expect(event.defaultPrevented).toBe(true);
+  });
+});
+
+describe("ConfirmDialog a11y (#534)", () => {
+  function ConfirmHarness({ busy = false, onConfirm = vi.fn(), onCancel = vi.fn() }: { busy?: boolean; onConfirm?: () => void; onCancel?: () => void }) {
+    const [open, setOpen] = useState(false);
+    return (
+      <>
+        <button type="button" onClick={() => setOpen(true)}>Open confirm</button>
+        <ConfirmDialog
+          open={open}
+          title="Delete account?"
+          confirmLabel="Delete account"
+          busy={busy}
+          onConfirm={onConfirm}
+          onCancel={() => { setOpen(false); onCancel(); }}
+        >
+          <p>This cannot be undone.</p>
+        </ConfirmDialog>
+      </>
+    );
+  }
+
+  function openedConfirm(props: Parameters<typeof ConfirmHarness>[0] = {}) {
+    render(<ConfirmHarness {...props} />);
+    const opener = screen.getByRole("button", { name: "Open confirm" });
+    opener.focus();
+    fireEvent.click(opener);
+    return { opener, dialog: screen.getByRole("dialog") };
+  }
+
+  it("has aria-modal=true", () => {
+    const { dialog } = openedConfirm();
+    expect(dialog.getAttribute("aria-modal")).toBe("true");
+  });
+
+  it("is labelled by its title heading", () => {
+    const { dialog } = openedConfirm();
+    const heading = screen.getByRole("heading", { name: "Delete account?" });
+    expect(dialog.getAttribute("aria-labelledby")).toBe(heading.id);
+  });
+
+  it("Escape closes the dialog and returns focus to opener", () => {
+    const { opener } = openedConfirm();
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.activeElement).toBe(opener);
+  });
+
+  it("focus is trapped inside the dialog", () => {
+    const { dialog } = openedConfirm();
+    // Focus cannot escape to the page while the dialog is open.
+    const outside = document.body;
+    outside.focus();
+    // The dialog reclaims focus via its focusin listener.
+    expect(document.activeElement).toBe(dialog);
+  });
+
+  it("Escape is blocked while the confirmed write is in flight", () => {
+    const onCancel = vi.fn();
+    openedConfirm({ busy: true, onCancel });
+    fireEvent.keyDown(document, { key: "Escape" });
+    // Dialog remains open: onCancel is a no-op while busy.
+    expect(screen.getByRole("dialog")).toBeTruthy();
+    expect(onCancel).not.toHaveBeenCalled();
   });
 });
 

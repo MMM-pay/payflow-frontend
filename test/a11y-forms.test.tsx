@@ -137,7 +137,7 @@ vi.mock("@/lib/token", () => ({
   useTokenMetas: () => new Map(),
   clearTokenMetaCache: () => {},
 }));
-vi.mock("@/lib/toml", () => ({ useOrgName: () => "Acme" }));
+vi.mock("@/lib/toml", () => ({ useOrgName: () => "Acme", useOrgMeta: () => ({ name: "Acme", url: null, urlText: null }) }));
 vi.mock("@/lib/config", () => ({
   config: {
     rpcUrl: "http://localhost:8000/rpc",

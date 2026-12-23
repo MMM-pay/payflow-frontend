@@ -11,8 +11,10 @@ import { useNetwork } from "@/lib/network";
 import { AddressLink, Panel, Stat, TxLink } from "@/components/ui";
 import { Money } from "@/components/Money";
 import { SubscriberGuide } from "@/components/SubscriberGuide";
+import { SectionErrorBoundary } from "@/components/SectionErrorBoundary";
 import { shortAddress, XLM, type TokenMeta } from "@/lib/format";
 import { loadTokenMeta } from "@/lib/token";
+import { routes } from "@/lib/routes";
 
 export default function HomePage() {
   const { t: tr, formatAmount, formatDate } = useI18n();
@@ -63,13 +65,16 @@ export default function HomePage() {
         <p className="max-w-2xl text-muted">{tr("Stellar payments are push-only: the account holding the funds must sign every transfer. That makes one-off payments simple and subscriptions impossible without custody. Payflow adds the missing primitive — a bounded, revocable")}{" "}
           <strong className="text-soft">{tr("mandate")}</strong>{" "}{tr("the subscriber signs once.")}</p>
         <div className="flex flex-wrap gap-3 pt-1">
-          <Link href="/subscribe" className="btn-primary">{tr("Browse plans")}</Link>
-          <Link href="/merchant" className="btn-ghost">{tr("I'm a merchant")}</Link>
+          <Link href={routes.subscribe()} className="btn-primary">{tr("Browse plans")}</Link>
+          <Link href={routes.merchant()} className="btn-ghost">{tr("I'm a merchant")}</Link>
         </div>
       </section>
 
+      <SectionErrorBoundary>
       <SubscriberGuide />
+      </SectionErrorBoundary>
 
+      <SectionErrorBoundary>
       <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <Stat
           label={tr("Plans")}
@@ -128,6 +133,9 @@ export default function HomePage() {
         </Panel>
       )}
 
+      </SectionErrorBoundary>
+
+      <SectionErrorBoundary>
       <Panel
         title={tr("Deployed contracts")}
         subtitle={tr(`Stellar ${network.label.toLowerCase()}`)}
@@ -151,6 +159,7 @@ export default function HomePage() {
           ))}
         </dl>
       </Panel>
+      </SectionErrorBoundary>
     </div>
   );
 }

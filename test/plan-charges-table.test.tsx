@@ -121,8 +121,12 @@ describe("PlanPageClient recent charges table", () => {
     region.focus();
     expect(document.activeElement).toBe(region);
 
-    // Non-monetary columns are not monospaced.
+    // The first column identifies the row, so it is a row header, and
+    // non-monetary columns are not monospaced.
     const mandateCell = screen.getByRole("table").querySelector("tbody tr")?.children[0];
+    expect(mandateCell?.tagName).toBe("TH");
+    expect(mandateCell?.getAttribute("scope")).toBe("row");
     expect(mandateCell?.className).not.toContain("font-mono");
+    expect(table.querySelector("caption")?.textContent).toBe("Recent charges");
   });
 });
