@@ -1148,5 +1148,15 @@
   "Desktop": "Ordinateur",
   "Mobile": "Mobile",
   "Plan subscribe page live preview": "Aperçu en direct de la page d’abonnement à l’offre",
-  "We couldn't load this section.": "Nous n’avons pas pu charger cette section."
+  "We couldn't load this section.": "Nous n’avons pas pu charger cette section.",
+  "Expected charges across your active mandates in the next 30 days.": "Charges prévues sur vos mandats actifs au cours des 30 prochains jours.",
+  "Loading upcoming charges": "Chargement des charges à venir",
+  "Could not build the upcoming charges list.": "Impossible de construire la liste des charges à venir.",
+  "No upcoming charges": "Aucune charge à venir",
+  "Active mandates that are due in the next 30 days will appear here.": "Les mandats actifs dont l'échéance tombe dans les 30 prochains jours apparaîtront ici.",
+  "{0} expected charges": "{0} charges prévues",
+  "Expected total": "Total prévu",
+  "Expected charges calendar": "Calendrier des charges prévues",
+  "Loading subscriber count…": "Chargement du nombre d'abonnés…",
+  "Enter a plan name.": "Saisissez un nom d'offre."
 }

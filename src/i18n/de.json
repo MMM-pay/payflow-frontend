@@ -1148,5 +1148,15 @@
   "Desktop": "Desktop",
   "Mobile": "Mobil",
   "Plan subscribe page live preview": "Live-Vorschau der Abonnementseite des Tarifs",
-  "We couldn't load this section.": "Dieser Bereich konnte nicht geladen werden."
+  "We couldn't load this section.": "Dieser Bereich konnte nicht geladen werden.",
+  "Expected charges across your active mandates in the next 30 days.": "Erwartete Belastungen Ihrer aktiven Mandate in den nächsten 30 Tagen.",
+  "Loading upcoming charges": "Kommende Belastungen werden geladen",
+  "Could not build the upcoming charges list.": "Die Liste der kommenden Belastungen konnte nicht erstellt werden.",
+  "No upcoming charges": "Keine kommenden Belastungen",
+  "Active mandates that are due in the next 30 days will appear here.": "Aktive Mandate, die in den nächsten 30 Tagen fällig sind, erscheinen hier.",
+  "{0} expected charges": "{0} erwartete Belastungen",
+  "Expected total": "Erwartete Summe",
+  "Expected charges calendar": "Kalender der erwarteten Belastungen",
+  "Loading subscriber count…": "Anzahl der Abonnenten wird geladen…",
+  "Enter a plan name.": "Geben Sie einen Plannamen ein."
 }

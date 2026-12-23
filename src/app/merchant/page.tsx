@@ -78,6 +78,7 @@ import { SectionShortcuts } from "@/components/SectionShortcuts";
 import { Badge, Empty, InlineError, Notice, Panel, SkeletonRows, Stat, TimeAgo, TxLink } from "@/components/ui";
 import { Search } from "@/components/Search";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { UpcomingChargesPanel } from "@/components/UpcomingCharges";
 import { confirmTitle } from "@/lib/confirm-title";
 import { DiscountForm } from "@/components/DiscountForm";
 import { InfoTip } from "@/components/Tooltip";
@@ -983,6 +984,7 @@ export default function MerchantPage() {
   const [revenueUnavailable, setRevenueUnavailable] = useState(false);
 
   const [name, setName] = useState("");
+  const [nameTouched, setNameTouched] = useState(false);
   const [price, setPrice] = useState("");
   const [priceTouched, setPriceTouched] = useState(false);
   // The period picker's two halves: which preset (or "Custom…"), and — only
@@ -1156,9 +1158,12 @@ export default function MerchantPage() {
     return ids;
   }, [plans, planToken]);
 
-  // The contract rejects a name over MAX_NAME_LEN bytes, so catch it here
-  // rather than letting the user pay for a transaction that will fail.
-  const nameTooLong = nameByteLength(name.trim()) > MAX_NAME_LEN;
+  // The form checks the name with the same rules as validatePlanName: an
+  // over-long name is rejected by the contract, and an empty name needs a
+  // clear prompt once the merchant has interacted with the field. The prompt
+  // waits for a touch so an untouched form does not open with an accusation.
+  const nameError = validatePlanNameLocal(name);
+  const showNameError = nameError !== null && (nameTouched || name.trim() !== "");
   // Same reasoning for the price: a bad one only fails once the wallet has
   // already opened, so the form says so up front and keeps Publish disabled.
   // The message waits for a first keystroke — an untouched empty field is not
@@ -1852,6 +1857,13 @@ export default function MerchantPage() {
         )}
       </Panel>
 
+      <UpcomingChargesPanel
+        mandates={mandates}
+        plans={plans}
+        metas={metas}
+        fallbackToken={config.contracts.token}
+      />
+
       <Panel
         title={tr("Committed MRR")}
         subtitle={tr("Monthly recurring revenue committed by active subscriptions. Estimated from each mandate's charge history.")}
@@ -1983,12 +1995,20 @@ export default function MerchantPage() {
               className="input"
               placeholder={tr("Pro Monthly")}
               value={name}
-              onChange={(e) => setName(e.target.value)}
-              aria-invalid={nameTooLong}
-              aria-describedby={nameTooLong ? "plan-name-error" : undefined}
+              onChange={(e) => {
+                setName(e.target.value);
+                setNameTouched(true);
+              }}
+              onBlur={() => setNameTouched(true)}
+              aria-invalid={showNameError}
+              aria-describedby={showNameError ? "plan-name-error" : undefined}
             />
-            {nameTooLong && (
-              <p id="plan-name-error" role="alert" className="mt-1 text-sm text-danger">{tr("Too long —")}{" "}{MAX_NAME_LEN}{" "}{tr("bytes maximum.")}</p>
+            {showNameError && (
+              <InlineError id="plan-name-error">
+                {nameError === "Enter a plan name."
+                  ? tr("Enter a plan name.")
+                  : `${tr("Too long —")} ${MAX_NAME_LEN} ${tr("bytes maximum.")}`}
+              </InlineError>
             )}
           </div>
           <div className="max-[359px]:w-full max-[359px]:min-w-0 min-w-[10rem] flex-1">
@@ -2077,7 +2097,7 @@ export default function MerchantPage() {
             type="button"
             className="btn-primary"
             disabled={
-              busy !== null || networkMismatch || nameTooLong || !priceCheck.ok || !periodCheck.ok
+              busy !== null || networkMismatch || showNameError || !priceCheck.ok || !periodCheck.ok
             }
             onClick={() => {
               // Publish the amounts the form already parsed rather than
@@ -2086,7 +2106,7 @@ export default function MerchantPage() {
               // would throw on a click the form had just said was fine. The
               // period is the same — the button cannot be clicked with an
               // unchecked one, and this narrowing is the proof of that.
-              if (!priceCheck.ok || !periodCheck.ok) return;
+              if (!priceCheck.ok || !periodCheck.ok || showNameError) return;
               void run("create", () =>
                 payflow.createPlan(address, signXdr, {
                   token: selectedToken,
@@ -2293,6 +2313,7 @@ export default function MerchantPage() {
               // show misleading zeros.
               const hasRevenue = stats?.total_collected !== undefined;
               const openCount = countOpenMandates(p.id, mandates, stats?.subscriber_count);
+              const subscriberCountLoading = mandates === null || statsLoading;
               const usdEstimate =
                 meta.symbol === "XLM" && xlmPrice
                   ? formatUsdString(formatUsdEstimate(p.amount, xlmPrice.price, xlmPrice.decimals, meta.decimals))
@@ -2443,11 +2464,17 @@ export default function MerchantPage() {
                       danger
                       error={error ?? undefined}
                     >
-                      <p className="text-sm text-muted">{tr("This plan has")}{" "}
-                        <strong className="text-foreground font-semibold">
-                          {openCount === 1 ?tr("1 open subscription") :tr("{0} open subscriptions", { "0": openCount })}
-                        </strong>{tr(". Existing subscribers will continue to be billed on schedule until their subscriptions are individually ended or cancelled. New subscribers will no longer be able to subscribe to this plan.")}
-                      </p>
+                      {subscriberCountLoading ? (
+                        <p role="status" className="text-sm text-muted">
+                          {tr("Loading subscriber count…")}
+                        </p>
+                      ) : (
+                        <p className="text-sm text-muted">{tr("This plan has")}{" "}
+                          <strong className="text-foreground font-semibold">
+                            {openCount === 1 ?tr("1 open subscription") :tr("{0} open subscriptions", { "0": openCount })}
+                          </strong>{tr(". Existing subscribers will continue to be billed on schedule until their subscriptions are individually ended or cancelled. New subscribers will no longer be able to subscribe to this plan.")}
+                        </p>
+                      )}
                     </ConfirmDialog>
                   )}
                   {renameFor === p.id && (() => {

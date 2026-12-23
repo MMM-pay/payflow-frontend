@@ -1148,5 +1148,15 @@
   "Desktop": "Desktop",
   "Mobile": "Mobile",
   "Plan subscribe page live preview": "Plan subscribe page live preview",
-  "We couldn't load this section.": "We couldn't load this section."
+  "We couldn't load this section.": "We couldn't load this section.",
+  "Expected charges across your active mandates in the next 30 days.": "Expected charges across your active mandates in the next 30 days.",
+  "Loading upcoming charges": "Loading upcoming charges",
+  "Could not build the upcoming charges list.": "Could not build the upcoming charges list.",
+  "No upcoming charges": "No upcoming charges",
+  "Active mandates that are due in the next 30 days will appear here.": "Active mandates that are due in the next 30 days will appear here.",
+  "{0} expected charges": "{0} expected charges",
+  "Expected total": "Expected total",
+  "Expected charges calendar": "Expected charges calendar",
+  "Loading subscriber count…": "Loading subscriber count…",
+  "Enter a plan name.": "Enter a plan name."
 }
