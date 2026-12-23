@@ -168,7 +168,8 @@ describe("Mandate details page (/mandates/?id=N) (#10)", () => {
     expect(feeCell.className).toContain("tabular-nums");
     expect(screen.getByText("Amount").closest("th")?.className).toContain("text-right");
     expect(screen.getByText("Fee").closest("th")?.className).toContain("text-right");
-    const ledgerCell = screen.getByText("#12345").closest("td");
+    const ledgerCell = screen.getByText("#12345").closest("th");
+    expect(ledgerCell?.getAttribute("scope")).toBe("row");
     expect(ledgerCell?.className).not.toContain("font-mono");
 
     const table = screen.getByRole("table", { name: "Charges settled under this mandate, newest first." });
@@ -177,6 +178,9 @@ describe("Mandate details page (/mandates/?id=N) (#10)", () => {
       "Ledger", "Charge #", "Amount", "Fee", "Transaction",
     ]);
     expect(headers.every((header) => header.getAttribute("scope") === "col")).toBe(true);
+    const rowHeaders = Array.from(table.querySelectorAll("tbody th"));
+    expect(rowHeaders.length).toBeGreaterThan(0);
+    expect(rowHeaders.every((header) => header.getAttribute("scope") === "row")).toBe(true);
     const region = screen.getByRole("region", { name: "Charge history table" });
     expect(region.tabIndex).toBe(0);
     region.focus();

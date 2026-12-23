@@ -74,7 +74,7 @@ vi.mock("@/lib/token", () => ({
   metaFor: () => ({ symbol: "XLM", decimals: 7 }),
   useTokenMetas: () => new Map(),
 }));
-vi.mock("@/lib/toml", () => ({ useOrgName: () => "Acme Payments" }));
+vi.mock("@/lib/toml", () => ({ useOrgName: () => "Acme Payments", useOrgMeta: () => ({ name: "Acme Payments", url: null, urlText: null }) }));
 vi.mock("@/lib/payflow", async (importOriginal) => ({
   // The real chain.ts (imported above) needs MAX_PAGE and mandateStatus.
   ...(await importOriginal<typeof import("@/lib/payflow")>()),

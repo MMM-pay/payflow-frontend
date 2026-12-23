@@ -128,7 +128,7 @@ export interface ApiTimelineEvent {
   token_decimals?: number | null;
 }
 
-export interface ApiTimelinePage {
+interface ApiTimelinePage {
   events: ApiTimelineEvent[];
 }
 
@@ -194,7 +194,7 @@ export function checkWebhookUrl(input: string): WebhookUrlCheck {
   return { ok: true, url: url.toString() };
 }
 
-export type VaultEventType = "deposit" | "withdraw" | "debit";
+type VaultEventType = "deposit" | "withdraw" | "debit";
 
 export interface ApiVaultEvent {
   type: VaultEventType;
@@ -239,7 +239,7 @@ export interface ApiHealth {
 }
 
 /** One settlement pass, as the keeper records it. */
-export interface ApiKeeperPass {
+interface ApiKeeperPass {
   /** Unix seconds the pass ran at. */
   time: number;
   attempted: number;
@@ -295,27 +295,27 @@ export interface RecentCharge {
  * Each event carries the mandate id it pertains to so the UI can update
  * the affected row in place without a full reload.
  */
-export type StreamEventType =
+type StreamEventType =
   | "charge"
   | "mandate_status"
   | "mandate_pause"
   | "mandate_discount"
   | "mandate_end";
 
-export interface StreamEventBase {
+interface StreamEventBase {
   type: StreamEventType;
   mandate_id: number;
   /** Unix seconds when the event was indexed. */
   timestamp: number;
 }
 
-export interface StreamChargeEvent extends StreamEventBase {
+interface StreamChargeEvent extends StreamEventBase {
   type: "charge";
   /** The charge that was settled. */
   charge: ApiCharge;
 }
 
-export interface StreamMandateStatusEvent extends StreamEventBase {
+interface StreamMandateStatusEvent extends StreamEventBase {
   type: "mandate_status";
   /** The new status: "Active", "Paused", "Cancelled", "Completed". */
   status: string;
@@ -323,7 +323,7 @@ export interface StreamMandateStatusEvent extends StreamEventBase {
   by: "subscriber" | "merchant";
 }
 
-export interface StreamMandatePauseEvent extends StreamEventBase {
+interface StreamMandatePauseEvent extends StreamEventBase {
   type: "mandate_pause";
   /** Unix seconds when the pause ends, or null for an indefinite pause. */
   pause_until: number | null;
@@ -331,7 +331,7 @@ export interface StreamMandatePauseEvent extends StreamEventBase {
   by: "subscriber" | "merchant";
 }
 
-export interface StreamMandateDiscountEvent extends StreamEventBase {
+interface StreamMandateDiscountEvent extends StreamEventBase {
   type: "mandate_discount";
   /** New discount rate in basis points. */
   discount_bps: number;
@@ -341,7 +341,7 @@ export interface StreamMandateDiscountEvent extends StreamEventBase {
   discount_charges_made: number;
 }
 
-export interface StreamMandateEndEvent extends StreamEventBase {
+interface StreamMandateEndEvent extends StreamEventBase {
   type: "mandate_end";
   /** Who ended the mandate: "subscriber" or "merchant". */
   by: "subscriber" | "merchant";
