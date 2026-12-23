@@ -5,7 +5,7 @@
  * Dependencies are injectable so the behaviour can be tested without a DOM.
  */
 
-export interface ClipboardWriter {
+interface ClipboardWriter {
   writeText(text: string): Promise<void>;
 }
 

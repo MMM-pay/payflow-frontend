@@ -4,7 +4,7 @@ import { chartFillClass } from "./chart-theme";
  * One cohort in the retention grid: a signup month and how many subscribers
  * from that cohort remained active in each subsequent month.
  */
-export interface CohortRetentionRow {
+interface CohortRetentionRow {
   /** Signup month in YYYY-MM format. */
   cohort: string;
   /** Number of subscribers who signed up in this month. */

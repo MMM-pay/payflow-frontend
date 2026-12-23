@@ -24,7 +24,7 @@ const DAY = 86_400;
 const WEEK = 7 * DAY;
 
 /** One bucket as the API is expected to serve it. Every field is optional. */
-export interface ApiRevenueBucket {
+interface ApiRevenueBucket {
   /** ISO date (YYYY-MM-DD) or unix seconds marking the bucket's start. */
   bucket?: string | number;
   /** Accepted alias for `bucket`. */
@@ -37,7 +37,7 @@ export interface ApiRevenueBucket {
   net?: string;
 }
 
-export interface ApiRevenue {
+interface ApiRevenue {
   merchant?: string;
   bucket?: string;
   from?: number;
@@ -223,13 +223,6 @@ function round(n: number): number {
 export function formatBucketLabel(start: number): string {
   const full = formatDate(start);
   return full.split(" ").slice(0, 2).join(" ");
-}
-
-/** The `title` for a bucket cell: names the week explicitly where it matters. */
-export function bucketTitle(start: number, size: BucketSize): string {
-  return size === "week"
-    ? `Week of ${formatDate(start)}`
-    : `${formatDate(start)}`;
 }
 
 /**
