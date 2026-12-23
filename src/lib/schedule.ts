@@ -32,7 +32,7 @@ export type SchedulableMandate = Pick<
   | "discount_charges_made"
 >;
 
-export interface ScheduledCharge {
+interface ScheduledCharge {
   /** 1-based position within the displayed schedule. */
   index: number;
   /** Unix seconds the charge falls due. */
