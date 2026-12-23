@@ -1158,5 +1158,13 @@
   "Expected total": "Expected total",
   "Expected charges calendar": "Expected charges calendar",
   "Loading subscriber count…": "Loading subscriber count…",
-  "Enter a plan name.": "Enter a plan name."
+  "Enter a plan name.": "Enter a plan name.",
+  "Schedule activation (optional)": "Schedule activation (optional)",
+  "Activates in {0} hours": "Activates in {0} hours",
+  "Activation time is in the past.": "Activation time is in the past.",
+  "Scheduling…": "Scheduling…",
+  "Schedule plan": "Schedule plan",
+  "Revenue view": "Revenue view",
+  "Net (after fees)": "Net (after fees)",
+  "Gross": "Gross"
 }

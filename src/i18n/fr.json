@@ -1158,5 +1158,13 @@
   "Expected total": "Total prévu",
   "Expected charges calendar": "Calendrier des charges prévues",
   "Loading subscriber count…": "Chargement du nombre d'abonnés…",
-  "Enter a plan name.": "Saisissez un nom d'offre."
+  "Enter a plan name.": "Saisissez un nom d'offre.",
+  "Schedule activation (optional)": "Planifier l’activation (facultatif)",
+  "Activates in {0} hours": "S’active dans {0} heures",
+  "Activation time is in the past.": "L’heure d’activation est déjà passée.",
+  "Scheduling…": "Planification…",
+  "Schedule plan": "Planifier l’offre",
+  "Revenue view": "Vue des revenus",
+  "Net (after fees)": "Net (après frais)",
+  "Gross": "Brut"
 }
