@@ -29,7 +29,9 @@ import { filterAndSortPlans, type PlanPeriodOption, type PlanSortOption } from "
 import { formatUsdEstimate, formatUsdcEstimate, useXlmUsdPrice } from "@/lib/price";
 import { checkChargeLimit, confirmationFor } from "@/lib/subscribe-confirmation";
 import { observeContractRecord } from "@/lib/contract-compat";
+import { shouldShowConfetti } from "@/lib/first-subscription";
 import { Empty, MerchantAccount, Notice, Panel, SkeletonPlanCards, TimeAgo, TxLink } from "@/components/ui";
+import { ConfettiCelebration } from "@/components/ConfettiCelebration";
 import { useAction } from "@/lib/useAction";
 import { Search } from "@/components/Search";
 import { SubscriberGuide } from "@/components/SubscriberGuide";
@@ -221,6 +223,7 @@ function SubscribeInner() {
   // tracks that an action is running, not which plan or what it returned.
   const [busy, setBusy] = useState<number | null>(null);
   const [done, setDone] = useState<string | null>(null);
+  const [showConfetti, setShowConfetti] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
   // The key of the last subscribe attempt, kept after it finishes so its
   // failure is still readable once no plan is busy any more.
@@ -482,6 +485,7 @@ function SubscribeInner() {
         amount,
       );
       setDone(hash);
+      if (shouldShowConfetti()) setShowConfetti(true);
       const bal = await payflow.vaultBalance(address ?? config.readSource, address, plan.token);
       setVaultBalances((m) => ({ ...m, [plan.token]: bal }));
     } catch (err) {
@@ -540,7 +544,10 @@ function SubscribeInner() {
       return hash;
     });
     setBusy(null);
-    if (hash) setDone(hash);
+    if (hash) {
+      setDone(hash);
+      if (shouldShowConfetti()) setShowConfetti(true);
+    }
   }
 
   const active = useMemo(() => (plans ?? []).filter((p) => p.active === 1), [plans]);
@@ -653,6 +660,9 @@ function SubscribeInner() {
       {/* Announced as soon as it appears: a keyboard or screen-reader user
           should not have to hunt for the reason a subscribe attempt failed. */}
       {error && <Notice tone="error" role="alert">{translateMessage(error)}</Notice>}
+      {showConfetti && (
+        <ConfettiCelebration onDone={() => setShowConfetti(false)} />
+      )}
       {done && (
         <Notice tone="ok" role="status">{tr("Subscribed. Transaction")}{" "}<TxLink hash={done} />
           {doneTrial && (
