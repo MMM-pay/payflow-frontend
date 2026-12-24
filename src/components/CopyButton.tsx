@@ -63,7 +63,7 @@ export function CopyButton({ value, label }: { value: string; label: string }) {
     setState(ok ? "copied" : "error");
 
     if (timer.current) clearTimeout(timer.current);
-    timer.current = setTimeout(() => setState("idle"), ok ? 2_000 : 4_000);
+    timer.current = setTimeout(() => setState("idle"), ok ? 1_500 : 4_000);
   }
 
   const announcement =
@@ -78,8 +78,8 @@ export function CopyButton({ value, label }: { value: string; label: string }) {
       <button
         type="button"
         onClick={() => void handleCopy()}
-        className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded text-muted transition hover:bg-fg/10 hover:text-accent focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
-        aria-label={state === "copied" ?tr("{0} copied", { "0": label }) :tr("Copy {0}", { "0": label })}
+        className={`inline-flex h-6 w-6 shrink-0 items-center justify-center rounded transition hover:bg-fg/10 hover:text-accent focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${state === "copied" ? "text-accent" : "text-muted"}`}
+        aria-label={state === "copied" ? tr("Copied!") : tr("Copy {0}", { "0": label })}
         title={tr("Copy {0}", { "0": label })}
       >
         {state === "copied" ? <CheckIcon /> : <CopyIcon />}

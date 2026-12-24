@@ -51,12 +51,12 @@ describe("Home page protocol stats (#14)", () => {
     render(<HomePage />);
 
     await waitFor(() => {
-      expect(screen.getByText("12")).toBeTruthy();
+      expect(screen.getByText((content, element) => element?.textContent?.trim() === "12")).toBeTruthy();
     });
 
-    expect(screen.getByText("45")).toBeTruthy();
-    expect(screen.getByText("38")).toBeTruthy();
-    expect(screen.getByText("150")).toBeTruthy();
+    expect(screen.getByText((content, element) => element?.textContent?.trim() === "45")).toBeTruthy();
+    expect(screen.getByText((content, element) => element?.textContent?.trim() === "38")).toBeTruthy();
+    expect(screen.getByText((content, element) => element?.textContent?.trim() === "150")).toBeTruthy();
 
     // Crucial acceptance criterion: No extra RPC calls when the API is available
     expect(chainMock.chainProtocolStats).not.toHaveBeenCalled();
@@ -70,7 +70,7 @@ describe("Home page protocol stats (#14)", () => {
     render(<HomePage />);
 
     await waitFor(() => {
-      expect(screen.getByText("8")).toBeTruthy();
+      expect(screen.getByText((content, element) => element?.textContent?.trim() === "8")).toBeTruthy();
     });
 
     expect(chainMock.chainProtocolStats).toHaveBeenCalled();
