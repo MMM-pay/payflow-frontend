@@ -16,9 +16,6 @@ export interface WhatsNewEntry {
   changes: string[];
 }
 
-export interface WhatsNewData {
-  entries: WhatsNewEntry[];
-}
 
 export const WHATS_NEW_STORAGE_KEY = "payflow.whats-new-seen";
 

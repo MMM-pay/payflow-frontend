@@ -117,7 +117,7 @@ export function periodsToAmountText(
   return amount === null ? "" : fromStroops(amount, decimals, decimals);
 }
 
-export type DepositDurationUnit =
+type DepositDurationUnit =
   | "year"
   | "month"
   | "week"
@@ -167,7 +167,7 @@ export function depositDuration(
 }
 
 /** English phrase for a duration, or null when there is no coverage yet. */
-export function formatDepositDuration(duration: DepositDuration | null): string | null {
+function formatDepositDuration(duration: DepositDuration | null): string | null {
   if (duration === null) return null;
   const unit = duration.count === 1 ? duration.unit : `${duration.unit}s`;
   return `about ${duration.count} ${unit}`;
