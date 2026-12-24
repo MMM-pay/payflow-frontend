@@ -9,6 +9,7 @@
     "/merchant": 345,
     "/plans": 310,
     "/receipt": 315,
+    "/statement": 310,
     "/status": 305,
     "/subscribe": 325
   }
