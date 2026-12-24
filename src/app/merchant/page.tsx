@@ -1887,7 +1887,14 @@ export default function MerchantPage() {
 
   return (
     <div className="space-y-6">
-      <h1 className="text-2xl font-semibold tracking-tight">{tr("Merchant dashboard")}</h1>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-2xl font-semibold tracking-tight">{tr("Merchant dashboard")}</h1>
+        {api.isConfigured() && (
+          <Link href="/statement" className="btn-ghost">
+            {tr("Monthly statement")}
+          </Link>
+        )}
+      </div>
       <SectionShortcuts />
       {onboardingDismissed === false && (
         <OnboardingChecklist

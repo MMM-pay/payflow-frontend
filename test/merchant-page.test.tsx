@@ -81,6 +81,22 @@ vi.mock("@/lib/lazy-payflow", () => ({
 }));
 vi.mock("@/lib/end-mandates", () => ({ endMandates: endMandatesMock }));
 vi.mock("@/lib/chain", () => chainMock);
+vi.mock("@/components/RevenueChart", async (importOriginal) => {
+  // next/dynamic with ssr:false does not render in the Vitest jsdom environment.
+  // Export a synchronous stand-in that mirrors the aria-label semantics used by
+  // the real chart so the test can assert on the computed totals.
+  const { fromStroops } = await import("@/lib/format");
+  type TokenMeta = { symbol: string; decimals: number };
+  type RevenuePoint = { start: number; gross: bigint; fee: bigint; net: bigint };
+  return {
+    RevenueChart: ({ points, meta }: { points: RevenuePoint[]; meta: TokenMeta }) => {
+      const total = points.reduce((s, p) => s + p.net, 0n);
+      const peak = points.reduce((m, p) => (p.net > m ? p.net : m), 0n);
+      const fmt = (v: bigint) => `${fromStroops(v, 4, meta.decimals)} ${meta.symbol}`;
+      return <svg role="img" aria-label={`total ${fmt(total)}, peak ${fmt(peak)}`} />;
+    },
+  };
+});
 
 const MERCHANT = "GCH5VHWNS24VI75HLDBHK4SSJ2E5XZA5IB6XEZTNE4BJH7AKZI6Z3MHU";
 
@@ -139,6 +155,32 @@ afterEach(() => {
 const PLAN_TOKEN_XLM = "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC";
 const PLAN_TOKEN_USDC = "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA";
 
+describe("MerchantPage revenue chart renders correct totals (#541)", () => {
+  it("displays the net total and peak matching the seeded charge events", async () => {
+    // Seed a known set of charge events: 1 XLM, 4 XLM, 2 XLM, 3 XLM = 10 XLM total, peak 4 XLM.
+    const DAY = 86_400;
+    const START = Math.floor(new Date("2026-10-01T00:00:00Z").getTime() / 1000);
+    function stroop(xlm: number) {
+      return String(Math.round(xlm * 1e7));
+    }
+    apiMock.merchantRevenue.mockResolvedValue({
+      buckets: [
+        { start: START + 0 * DAY, gross: stroop(1), fee: "0", net: stroop(1) },
+        { start: START + 1 * DAY, gross: stroop(4), fee: "0", net: stroop(4) },
+        { start: START + 2 * DAY, gross: stroop(2), fee: "0", net: stroop(2) },
+        { start: START + 3 * DAY, gross: stroop(3), fee: "0", net: stroop(3) },
+      ],
+    });
+
+    render(<MerchantPage />);
+
+    // The chart's accessible label must reflect the correct total and peak.
+    const img = await screen.findByRole("img");
+    const label = img.getAttribute("aria-label") ?? "";
+    expect(label).toContain("total 10 XLM");
+    expect(label).toContain("peak 4 XLM");
+  });
+});
 /** The plans panel, scoped so plan cards are not confused with the performance table rows. */
 function planList(): HTMLElement {
   const panel = screen
