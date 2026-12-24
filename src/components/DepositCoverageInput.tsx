@@ -36,12 +36,14 @@ export function DepositCoverageInput({
   planAmount,
   decimals,
   symbol,
-  onDeposit,
   busy = false,
   disabled = false,
   periodSeconds = DEFAULT_DEPOSIT_PERIOD_SECONDS,
   feeBps = null,
   warnBelowPeriods = DEFAULT_MIN_DEPOSIT_PERIODS,
+  onDeposit,
+  initialAmount,
+  ctaLabel,
 }: {
   /** Price of one charge, in the token's smallest unit. */
   planAmount: string | bigint;
@@ -56,6 +58,8 @@ export function DepositCoverageInput({
   feeBps?: number | null;
   /** Warn when the deposit covers fewer than this many full periods. */
   warnBelowPeriods?: number;
+  initialAmount?: bigint | undefined;
+  ctaLabel?: string | undefined;
 }) {
   const { t: tr, localeTag, checkAmount, parseAmount } = useI18n();
   const id = useId();
@@ -64,9 +68,15 @@ export function DepositCoverageInput({
   const summaryId = `${id}-summary`;
   const errorId = `${id}-error`;
 
-  const [periods, setPeriods] = useState(String(DEFAULT_DEPOSIT_PERIODS));
+  const [periods, setPeriods] = useState(() =>
+    initialAmount !== undefined
+      ? String(periodsForAmount(initialAmount, planAmount) ?? DEFAULT_DEPOSIT_PERIODS)
+      : String(DEFAULT_DEPOSIT_PERIODS)
+  );
   const [amount, setAmount] = useState(() =>
-    periodsToAmountText(DEFAULT_DEPOSIT_PERIODS, planAmount, decimals),
+    initialAmount !== undefined
+      ? fromStroops(initialAmount, decimals, decimals)
+      : periodsToAmountText(DEFAULT_DEPOSIT_PERIODS, planAmount, decimals),
   );
 
   function changePeriods(next: string) {
@@ -196,7 +206,7 @@ export function DepositCoverageInput({
           if (coverage.amount !== null) void onDeposit(coverage.amount);
         }}
       >
-        {tr("Deposit")}
+        {ctaLabel ?? tr("Deposit")}
       </LoadingButton>
     </div>
   );

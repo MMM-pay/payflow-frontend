@@ -1,70 +1,52 @@
-# PR Summary: Fix Synchronous setState Warnings in Account Page
+# Merchant dashboard: plan exports, plan performance, onboarding empty state and duplicate plan
 
-## Issue
-React warnings about calling `setState` synchronously within `useEffect` hooks, which can trigger cascading renders and hurt performance.
+## Summary
 
-## Changes Made
-Modified `src/app/account/page.tsx` to wrap all `setState` calls within `useEffect` hooks with `startTransition()` from React.
+Implements four merchant dashboard features in the Next.js app:
 
-### Specific Changes
+- **#276 — Export plans and active mandates to CSV**
+  - Added RFC 4180 CSV builders and dated filenames in `src/lib/csv.ts`:
+    - `buildPlansCsv` and `plansFilename` export plan id, name, token symbol/contract, decimal price, period, active status, trial length and open subscriber count.
+    - `buildActiveMandatesCsv` and `activeMandatesFilename` reuse the existing subscriber export columns so bulk and selected exports stay consistent.
+  - Added **Export plans** in the My plans panel and **Export active mandates** in the Subscribers panel.
+  - Both buttons disable while loading, when empty, and on network mismatch; download failures surface an error notice (`role="alert"`).
+  - Fixed `buildMonthlyRevenueCsv` to join rows with real newlines rather than a literal `\n`.
 
-1. **Added `startTransition` import** from React
-   ```typescript
-   import { Suspense, startTransition, useCallback, useEffect, useMemo, useRef, useState } from "react";
-   ```
+- **#277 — Per-plan performance table**
+  - Added `src/lib/plan-performance.ts` with `buildPlanPerformance`, `churnedInWindow` and selectable windows (30 days, 90 days, 12 months).
+  - Added `src/components/PlanPerformanceTable.tsx`, showing active subscribers, monthly-normalised committed MRR as bigint via `Money`, and churn count/rate per plan.
+  - Paused mandates are excluded from active subscribers/MRR; terminal mandates are counted as churn when their last activity falls in the selected window.
+  - Added a labelled, keyboard-focusable scroll region, semantic `table`/`caption`/`th scope` headers, empty/loading states, and an error notice when an active mandate's amount or period is unreadable.
 
-2. **Wallet-switch cleanup effect** (lines ~321-340): Wrapped all 8 `setState` calls in `startTransition()` to batch the initial state reset when a wallet switches.
+- **#278 — Onboarding empty state for new merchants**
+  - Added a prominent **Start accepting payments / Create your first plan** panel on the merchant dashboard when the merchant has no plans or mandates.
+  - Its **Create a plan** link targets `#publish-plan` and focuses the plan name field so the merchant lands directly in the publish form.
 
-3. **Mid-flow confirmation state reset** (lines ~339-362): Wrapped 6 `setState` calls in `startTransition()` within a `useEffect` addressing the `[address]` dependency.
+- **#279 — Duplicate a plan as a starting point**
+  - Added a **Duplicate** action to each plan card, pre-filling the create form with plan name, token, price, preset or custom billing period, and trial when supported.
+  - Shows a live status notice identifying the source plan, scrolls/focuses the form, and clears the duplicate notice after publishing.
 
-4. **Reminder preferences loading** (lines ~351-369): Wrapped `setReminderPrefs()` call in `startTransition()` to avoid synchronous warnings when reading from localStorage.
+## Accessibility & i18n
 
-5. **Prune ended reminders effect** (lines ~381-393): Wrapped the `setReminderPrefs()` and `saveReminderPrefs()` calls in `startTransition()`.
+- All new controls use semantic buttons/links, real table headers with `scope`, labelled regions and `aria-live`/status notices.
+- New strings were added to the English, French and German catalogs; other locales fall back to English through the existing translation merge.
+- Uses existing theme tokens and `Money`/bigint formatting throughout.
 
-6. **Fund support probe effect** (lines ~536-546): Wrapped `setFundSupport(null)` in `startTransition()` when no address is present.
+## Tests added / updated
 
-7. **Transfer support probe effect** (lines ~559-572): Wrapped `setTransferSupport()` call in `startTransition()` when mandates are null or no address.
+- `test/csv.test.ts`: plan CSV headers/rows/escaping/filenames and active-mandate CSV/filename helpers.
+- `test/plan-performance.test.ts`: subscriber/MRR/churn calculations, window filtering, bigint normalization and malformed mandate handling.
+- `test/plan-performance-table.test.tsx`: loading, empty, unreadable-data error, accessible table structure and window changes.
+- `test/merchant-page.test.tsx`: plan export and active-mandate export downloads, disabled/error states, performance table integration and window updates, onboarding link/focus behavior, and duplicate-plan prefilling (preset + custom period + publish).
+- Updated existing plan-listing assertions to scope to the My plans panel now that plan names also appear in the performance table.
 
-## How `startTransition` Works
+## Verification
 
-React's `startTransition` tells React that the state update is not urgent, allowing it to be batched and deferred. This:
+- `npm test` — 181 test files, 1934 tests passing.
+- `npx tsc --noEmit` — passing.
+- `npm run lint` — 0 errors (existing warnings only).
 
-- Prevents the warning: "Calling setState synchronously within an effect can trigger cascading renders"
-- Improves performance by avoiding cascading renders
-- Groups multiple state updates into a single render cycle
-- Maintains functional correctness while improving UX
-
-## Verification Results
-
-- ✅ **TypeScript typecheck**: Passed (`tsc --noEmit` exits with code 0)
-- ✅ **All tests pass**: 1099 tests across 97 test files
-- ✅ **ESLint warnings reduced**: From 44+ original warnings down to just 2 remaining (down from the original count)
-
-## Performance Impact
-
-By using `startTransition`, React can prioritize urgent updates while batching non-urgent state changes. This is particularly beneficial in the account page where:
-
-- Wallet switches trigger multiple state resets
-- Reminder preferences are read from localStorage
-- Mandate states are pruned and synchronized
-- Contract support probes check capability status
-
-## PR Details
-
-- **Base**: `MMM-pay:payflow-frontend` (upstream)
-- **Head**: `pixels26:main` (fork)
-- **Type**: Bug fix / Performance improvement
-- **Related**: Issues #63 and #50 (referenced in original request, though not found in codebase)
-
-## Code diff highlights
-
-The diff shows the pattern applied consistently across all affected `useEffect` hooks:
-
-```diff
--    setBalance(null);
-+    startTransition(() => {
-+      setBalance(null);
-+    });
-```
-
-This pattern was applied to all 7 sets of `setState` calls that were previously triggering the lint warnings.
+Closes #276
+Closes #277
+Closes #278
+Closes #279

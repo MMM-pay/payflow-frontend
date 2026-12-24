@@ -8,7 +8,7 @@ import Link from "next/link";
 
 import dynamic from "next/dynamic";
 import { api, checkWebhookUrl, type ApiChargeAttempt, type ApiMandate, type ApiPlan, type ApiWebhook, type MerchantSummary, type StreamEvent } from "@/lib/api";
-import { buildCsv, buildMonthlyRevenueCsv, buildSubscribersCsv, downloadCsv, exportFilename, monthlyRevenueFilename, subscribersFilename, type ChargeRow, type MonthlyRevenueRow, type SubscriberRow } from "@/lib/csv";
+import { activeMandatesFilename, buildActiveMandatesCsv, buildCsv, buildMonthlyRevenueCsv, buildPlansCsv, buildSubscribersCsv, downloadCsv, exportFilename, monthlyRevenueFilename, plansFilename, subscribersFilename, type ChargeRow, type MonthlyRevenueRow, type PlanRow, type SubscriberRow } from "@/lib/csv";
 import { fillBuckets, parseRevenue, type BucketSize, type RevenuePoint } from "@/lib/revenue";
 import { parseMerchantChurn, type MerchantChurnMonth } from "@/lib/churn";
 import { endMandatesSequentially, type EndOutcome, chainMerchantMandatesPage, chainMerchantSummary, chainPlanSubscriberCount, chainPlansOf, chainUnpaidMandates, endable, mandateFunding, mergeMandates, MERCHANT_MANDATE_PAGE_SIZE, type UnpaidMandate } from "@/lib/chain";
@@ -56,7 +56,7 @@ import {
 import { useWallet } from "@/lib/wallet";
 import{ feeSplit, fromStroops, type FeeSplit, type TokenMeta } from "@/lib/format";
 import { metaFor, useTokenMetas } from "@/lib/token";
-import { supportsTrials, TRIAL_OPTIONS } from "@/lib/trial";
+import { supportsTrials, TRIAL_OPTIONS, trialSeconds } from "@/lib/trial";
 import { CUSTOM_PERIOD, DEFAULT_PERIOD, PERIOD_PRESETS, PERIOD_UNITS, checkCustomPeriod, checkPeriodSeconds, type PeriodCheck } from "@/lib/period";
 import { countOpenMandates, filterAndSortPlans, planDisplayName } from "@/lib/plans";
 import { formatUsdEstimate, formatUsdcEstimate, useXlmUsdPrice } from "@/lib/price";
@@ -88,6 +88,7 @@ import { StaleDataNotice } from "@/components/StaleDataNotice";
 import { Money } from "@/components/Money";
 import { AddressDisplay } from "@/components/AddressDisplay";
 import { NotificationCentre } from "@/components/NotificationCentre";
+import { PlanPerformanceTable } from "@/components/PlanPerformanceTable";
 import { evaluateMerchantNotifications } from "@/lib/notifications";
 import { planLink } from "@/lib/share";
 import { buildEmbedSnippet } from "@/lib/embed";
@@ -972,6 +973,10 @@ export default function MerchantPage() {
   // subscriber they would never end, so the two sets stay separate.
   const [exportSelected, setExportSelected] = useState<Set<number>>(new Set());
   const [exportingSubscribers, setExportingSubscribers] = useState(false);
+  const [exportingPlans, setExportingPlans] = useState(false);
+  const [exportingActiveMandates, setExportingActiveMandates] = useState(false);
+  // The plan whose values were copied into the publish form, if any.
+  const [duplicatingFrom, setDuplicatingFrom] = useState<number | null>(null);
   const [feeBps, setFeeBps] = useState<number | null>(null);
   const [bucketSize, setBucketSize] = useState<BucketSize>("day");
   /**
@@ -1483,6 +1488,28 @@ export default function MerchantPage() {
     });
   }
 
+  /** Build one export row for a mandate, shared by the selected and active exports. */
+  function subscriberExportRow(m: ApiMandate): SubscriberRow {
+    const meta = metaFor(metas, m.token ?? config.contracts.token);
+    const plan = (plans ?? []).find((p) => p.id === m.plan_id);
+    const next = Number.isFinite(m.next_charge) && m.next_charge > 0
+      ? new Date(m.next_charge * 1000).toISOString()
+      : "—";
+    return {
+      mandateId: m.id,
+      subscriber: m.subscriber,
+      planId: m.plan_id,
+      planName: plan ? planDisplayName(plan) : `Plan #${m.plan_id}`,
+      status: m.status,
+      amount: fromStroops(m.amount, meta.decimals, meta.decimals),
+      token: meta.symbol,
+      periodSeconds: m.period,
+      chargesMade: m.charges_made,
+      maxCharges: m.max_charges,
+      nextCharge: next,
+    };
+  }
+
   /**
    * Export the selected subscribers (one row per mandate) as CSV.
    *
@@ -1500,26 +1527,7 @@ export default function MerchantPage() {
       }
       const rows: SubscriberRow[] = (mandates ?? [])
         .filter((m) => exportSelected.has(m.id))
-        .map((m) => {
-          const meta = metaFor(metas, m.token ?? config.contracts.token);
-          const plan = (plans ?? []).find((p) => p.id === m.plan_id);
-          const next = Number.isFinite(m.next_charge) && m.next_charge > 0
-            ? new Date(m.next_charge * 1000).toISOString()
-            : "—";
-          return {
-            mandateId: m.id,
-            subscriber: m.subscriber,
-            planId: m.plan_id,
-            planName: plan ? planDisplayName(plan) : `Plan #${m.plan_id}`,
-            status: m.status,
-            amount: fromStroops(m.amount, meta.decimals, meta.decimals),
-            token: meta.symbol,
-            periodSeconds: m.period,
-            chargesMade: m.charges_made,
-            maxCharges: m.max_charges,
-            nextCharge: next,
-          };
-        });
+        .map(subscriberExportRow);
       if (rows.length === 0) {
         setError(tr("None of the selected subscribers are still listed. Refresh and try again."));
         return;
@@ -1533,6 +1541,105 @@ export default function MerchantPage() {
       setError(tr("Could not build the subscriber export. Nothing was downloaded."));
     } finally {
       setExportingSubscribers(false);
+    }
+  }
+
+  /** Export every currently active mandate as one CSV. */
+  function exportActiveMandatesCsv() {
+    if (!address) return;
+    setExportingActiveMandates(true);
+    setError(null);
+    try {
+      const rows = (mandates ?? [])
+        .filter((m) => m.status === "Active")
+        .map(subscriberExportRow);
+      if (rows.length === 0) {
+        setError(tr("There are no active mandates to export."));
+        return;
+      }
+      downloadCsv(
+        buildActiveMandatesCsv(rows),
+        activeMandatesFilename(address, new Date().toISOString().slice(0, 10)),
+      );
+    } catch {
+      setError(tr("Could not build the active mandates export. Nothing was downloaded."));
+    } finally {
+      setExportingActiveMandates(false);
+    }
+  }
+
+  /** Export the merchant's plan catalogue as one CSV. */
+  function exportPlansCsv() {
+    if (!address) return;
+    setExportingPlans(true);
+    setError(null);
+    try {
+      const rows: PlanRow[] = (plans ?? []).map((plan) => {
+        const meta = metaFor(metas, plan.token);
+        return {
+          planId: plan.id,
+          name: planDisplayName(plan),
+          token: meta.symbol,
+          tokenContract: plan.token,
+          amount: fromStroops(plan.amount, meta.decimals, meta.decimals),
+          periodSeconds: plan.period,
+          active: plan.active === 1 ? "Active" : "Inactive",
+          trialSeconds: trialSeconds(plan),
+          subscribers: countOpenMandates(
+            plan.id,
+            mandates,
+            planStats[plan.id]?.subscriber_count,
+          ),
+        };
+      });
+      if (rows.length === 0) {
+        setError(tr("There are no plans to export."));
+        return;
+      }
+      downloadCsv(
+        buildPlansCsv(rows),
+        plansFilename(address, new Date().toISOString().slice(0, 10)),
+      );
+    } catch {
+      setError(tr("Could not build the plan export. Nothing was downloaded."));
+    } finally {
+      setExportingPlans(false);
+    }
+  }
+
+  /** Pre-fill the publish form from an existing plan and bring it into view. */
+  function duplicatePlan(plan: ApiPlan) {
+    const meta = metaFor(metas, plan.token);
+    setName(plan.name ?? "");
+    setPrice(fromStroops(plan.amount, meta.decimals, meta.decimals));
+    setPriceTouched(false);
+    setSelectedToken(plan.token || config.contracts.token || tokens[0]?.id || "");
+
+    if (PERIOD_PRESETS.some((preset) => preset.value === plan.period)) {
+      setPeriodPreset(String(plan.period));
+      setPeriodCount("");
+      setPeriodUnit("day");
+    } else {
+      const unit =
+        PERIOD_UNITS.find((candidate) => plan.period % candidate.seconds === 0) ??
+        PERIOD_UNITS[0]!;
+      setPeriodPreset(CUSTOM_PERIOD);
+      setPeriodUnit(unit.name);
+      setPeriodCount(String(plan.period / unit.seconds));
+    }
+
+    setTrial(trialSupported ? trialSeconds(plan) : 0);
+    setDuplicatingFrom(plan.id);
+    setError(null);
+    setDone(null);
+
+    try {
+      document
+        .getElementById("publish-plan")
+        ?.scrollIntoView?.({ behavior: "smooth", block: "start" });
+      document.getElementById("plan-name")?.focus();
+    } catch {
+      // Scrolling/focus is progressive enhancement; the form is still filled.
     }
   }
 
@@ -1797,6 +1904,29 @@ export default function MerchantPage() {
         />
       )}
 
+      {plans !== null &&
+        plans.length === 0 &&
+        (mandates?.length ?? 0) === 0 && (
+          <Panel title={tr("Start accepting payments")}>
+            <Empty
+              title={tr("Create your first plan")}
+              action={
+                <a
+                  href="#publish-plan"
+                  className="btn-primary"
+                  onClick={() => document.getElementById("plan-name")?.focus()}
+                >
+                  {tr("Create a plan")}
+                </a>
+              }
+            >
+              {tr(
+                "Publish your first plan to start accepting recurring payments. Set a price and a billing period, then share your public page with subscribers.",
+              )}
+            </Empty>
+          </Panel>
+        )}
+
       <ProfilePanel
         key={address}
         address={address}
@@ -1879,6 +2009,12 @@ export default function MerchantPage() {
         />
       </div>
 
+      <PlanPerformanceTable
+        plans={plans}
+        mandates={mandates}
+        metas={metas}
+      />
+
       <ContractVersionNotice />
       <SyncLagIndicator />
       <StaleDataNotice
@@ -1940,6 +2076,16 @@ export default function MerchantPage() {
         title={tr("Publish a plan")}
         subtitle={tr("Price and period are frozen into every mandate opened against this plan. To change them, publish a new plan.")}
       >
+        {duplicatingFrom !== null && (
+          <div className="mb-3">
+            <Notice tone="info" role="status">
+              {tr(
+                "Pre-filled from plan #{0}. Review the details and publish to create a duplicate plan.",
+                { "0": duplicatingFrom },
+              )}
+            </Notice>
+          </div>
+        )}
         <div className="flex flex-wrap items-end gap-3">
           <div className="max-[359px]:w-full max-[359px]:min-w-0 min-w-[8rem] flex-1">
             <label className="label" htmlFor="plan-token">{tr("Token")}</label>
@@ -2119,7 +2265,9 @@ export default function MerchantPage() {
                   // would fail every publish.
                   ...(trialSupported ? { trial } : {}),
                 }),
-              );
+              ).then((ok) => {
+                if (ok) setDuplicatingFrom(null);
+              });
             }}
           >
             {busy === "create" ?tr("Publishing…") :tr("Publish plan")}
@@ -2193,6 +2341,14 @@ export default function MerchantPage() {
               >{tr("Public page")}</Link>
               <CopyButton value={publicUrl} label={tr("public page link")} />
             </div>
+            <button
+              type="button"
+              className="btn-ghost whitespace-nowrap"
+              disabled={exportingPlans || plans === null || plans.length === 0 || networkMismatch}
+              onClick={() => exportPlansCsv()}
+            >
+              {exportingPlans ? tr("Exporting…") : tr("Export plans")}
+            </button>
             {(plans ?? []).some((p) => p.active) && !busy && !networkMismatch && deactivateAllProgress === null && (
               <button
                 type="button"
@@ -2364,7 +2520,7 @@ export default function MerchantPage() {
                 >
                   <div>
                     <div className="flex items-center gap-2">
-                      <span className="font-medium">{p.name ||tr("Plan #{0}", { "0": p.id })}</span>
+                      <span id={`plan-card-name-${p.id}`} className="font-medium">{p.name ||tr("Plan #{0}", { "0": p.id })}</span>
                       <Badge status={p.active ? "Active" : "Paused"} />
                       {trialBadge(p) && (
                         <span className="rounded-full bg-accent/15 px-2 py-0.5 text-xs font-medium text-accent">
@@ -2441,6 +2597,13 @@ export default function MerchantPage() {
                         aria-label={tr("Edit name of plan {0}", { "0": p.name || `#${p.id}` })}
                       >{tr("Edit name")}</button>
                     )}
+                    <button
+                      type="button"
+                      className="btn-ghost text-xs"
+                      disabled={busy !== null}
+                      aria-describedby={`plan-card-name-${p.id}`}
+                      onClick={() => duplicatePlan(p)}
+                    >{tr("Duplicate")}</button>
                     <button
                       type="button"
                       className="btn-ghost text-xs"
@@ -2667,6 +2830,22 @@ export default function MerchantPage() {
                 aria-label={tr("Download monthly revenue summary")}
               >
                 {monthlyExporting ? tr("Exporting…") : tr("Download monthly revenue summary")}
+              </button>
+            )}
+            {subscribersTab === "all" && (
+              <button
+                type="button"
+                className="btn-ghost mono text-sm"
+                disabled={
+                  exportingActiveMandates ||
+                  !(mandates ?? []).some((m) => m.status === "Active") ||
+                  networkMismatch
+                }
+                onClick={() => exportActiveMandatesCsv()}
+              >
+                {exportingActiveMandates
+                  ? tr("Exporting…")
+                  : tr("Export active mandates")}
               </button>
             )}
           </div>

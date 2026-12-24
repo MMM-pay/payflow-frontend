@@ -139,6 +139,15 @@ afterEach(() => {
 const PLAN_TOKEN_XLM = "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC";
 const PLAN_TOKEN_USDC = "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA";
 
+/** The plans panel, scoped so plan cards are not confused with the performance table rows. */
+function planList(): HTMLElement {
+  const panel = screen
+    .getByRole("heading", { name: "My plans" })
+    .closest("section");
+  if (!panel) throw new Error("plans panel not found");
+  return panel;
+}
+
 describe("MerchantPage monthly subscriber activity table accessibility", () => {
   it("names the table and scopes its column and row headers", async () => {
     apiMock.merchantChurn.mockResolvedValue({
@@ -230,26 +239,26 @@ describe("MerchantPage plan search and filters (#300)", () => {
 
   it("filters the plan listing by name", async () => {
     render(<MerchantPage />);
-    await screen.findByText("Starter");
+    await within(planList()).findByText("Starter");
 
     fireEvent.change(screen.getByLabelText("Search plans by name"), {
       target: { value: "grow" },
     });
 
-    expect(screen.getByText("Growth")).toBeTruthy();
-    expect(screen.queryByText("Starter")).toBeNull();
-    expect(screen.queryByText("Legacy")).toBeNull();
+    expect(within(planList()).getByText("Growth")).toBeTruthy();
+    expect(within(planList()).queryByText("Starter")).toBeNull();
+    expect(within(planList()).queryByText("Legacy")).toBeNull();
   });
 
   it("filters the archive tab by token", async () => {
     render(<MerchantPage />);
-    await screen.findByText("Starter");
+    await within(planList()).findByText("Starter");
 
     // Deactivated plans are kept out of the active listing entirely.
-    expect(screen.queryByText("Legacy")).toBeNull();
+    expect(within(planList()).queryByText("Legacy")).toBeNull();
     fireEvent.click(screen.getByRole("tab", { name: /Archive/ }));
-    expect(screen.getByText("Legacy")).toBeTruthy();
-    expect(screen.queryByText("Starter")).toBeNull();
+    expect(within(planList()).getByText("Legacy")).toBeTruthy();
+    expect(within(planList()).queryByText("Starter")).toBeNull();
 
     fireEvent.change(screen.getByLabelText("Token:"), {
       target: { value: PLAN_TOKEN_XLM },
@@ -259,7 +268,7 @@ describe("MerchantPage plan search and filters (#300)", () => {
 
   it("resets the filters from the empty state", async () => {
     render(<MerchantPage />);
-    await screen.findByText("Starter");
+    await within(planList()).findByText("Starter");
 
     fireEvent.change(screen.getByLabelText("Search plans by name"), {
       target: { value: "nothing matches this" },
@@ -268,7 +277,7 @@ describe("MerchantPage plan search and filters (#300)", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Reset filters" }));
 
-    expect(await screen.findByText("Starter")).toBeTruthy();
+    expect(await within(planList()).findByText("Starter")).toBeTruthy();
     expect(
       (screen.getByLabelText("Search plans by name") as HTMLInputElement).value,
     ).toBe("");
@@ -293,7 +302,7 @@ describe("MerchantPage plan embed", () => {
     });
 
     render(<MerchantPage />);
-    await screen.findByText("Starter");
+    await within(planList()).findByText("Starter");
     fireEvent.click(screen.getByRole("button", { name: "Embed snippet for plan Starter" }));
 
     const panel = await screen.findByRole("region", { name: "Embed on your website" });
@@ -323,7 +332,7 @@ describe("MerchantPage plan archive (#373)", () => {
 
   it("separates deactivated plans into an archive tab with counts", async () => {
     render(<MerchantPage />);
-    await screen.findByText("Starter");
+    await within(planList()).findByText("Starter");
 
     expect(screen.getByRole("tab", { name: /Active/ }).textContent).toContain("2");
     expect(screen.getByRole("tab", { name: /Archive/ }).textContent).toContain("1");
@@ -331,14 +340,14 @@ describe("MerchantPage plan archive (#373)", () => {
 
     fireEvent.click(screen.getByRole("tab", { name: /Archive/ }));
     expect(screen.getByRole("tab", { name: /Archive/ }).getAttribute("aria-selected")).toBe("true");
-    expect(screen.getByText("Legacy")).toBeTruthy();
-    expect(screen.queryByText("Starter")).toBeNull();
-    expect(screen.queryByText("Growth")).toBeNull();
+    expect(within(planList()).getByText("Legacy")).toBeTruthy();
+    expect(within(planList()).queryByText("Starter")).toBeNull();
+    expect(within(planList()).queryByText("Growth")).toBeNull();
   });
 
   it("keeps the search filter while switching tabs", async () => {
     render(<MerchantPage />);
-    await screen.findByText("Starter");
+    await within(planList()).findByText("Starter");
 
     fireEvent.change(screen.getByLabelText("Search plans by name"), {
       target: { value: "legacy" },
@@ -346,7 +355,7 @@ describe("MerchantPage plan archive (#373)", () => {
     expect(await screen.findByText("No plans match these filters")).toBeTruthy();
 
     fireEvent.click(screen.getByRole("tab", { name: /Archive/ }));
-    expect(screen.getByText("Legacy")).toBeTruthy();
+    expect(within(planList()).getByText("Legacy")).toBeTruthy();
   });
 
   it("says the archive is empty instead of claiming there are no plans", async () => {
@@ -356,7 +365,7 @@ describe("MerchantPage plan archive (#373)", () => {
       ],
     });
     render(<MerchantPage />);
-    await screen.findByText("Starter");
+    await within(planList()).findByText("Starter");
 
     fireEvent.click(screen.getByRole("tab", { name: /Archive/ }));
     expect(screen.getByText("No archived plans")).toBeTruthy();
@@ -736,8 +745,8 @@ describe("MerchantPage deactivate all plans", () => {
 
   /** Wait for the plans list to render (not just the panel header). */
   async function waitForPlans() {
-    await screen.findByText("Plan 1");
-    await screen.findByText("Plan 2");
+    await within(planList()).findByText("Plan 1");
+    await within(planList()).findByText("Plan 2");
   }
 
   /** A promise the test settles explicitly, to assert in-flight UI. */
@@ -881,7 +890,7 @@ describe("MerchantPage deactivate all plans", () => {
     // the deactivated plans are still available in the archive tab.
     expect(await screen.findByText("No active plans")).toBeTruthy();
     fireEvent.click(screen.getByRole("tab", { name: /Archive/ }));
-    expect(await screen.findByText("Plan 1")).toBeTruthy();
+    expect(await within(planList()).findByText("Plan 1")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Deactivate all plans" })).toBeNull();
   });
 
@@ -1020,6 +1029,220 @@ describe("MerchantPage plan stats", () => {
     expect(screen.getAllByText(/Loading plan stats/i).length).toBeGreaterThan(0);
   });
 });
+});
+describe("MerchantPage CSV exports for plans and active mandates (#276)", () => {
+  const SUB_A = "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF";
+  const SUB_B = "GBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBWHF";
+
+  let blobs: Blob[];
+
+  beforeEach(() => {
+    blobs = [];
+    Object.defineProperty(URL, "createObjectURL", {
+      configurable: true,
+      value: vi.fn((blob: Blob) => {
+        blobs.push(blob);
+        return `blob:export-${blobs.length}`;
+      }),
+    });
+    Object.defineProperty(URL, "revokeObjectURL", {
+      configurable: true,
+      value: vi.fn(),
+    });
+    apiMock.plans.mockResolvedValue({
+      plans: [
+        { id: 1, merchant: MERCHANT, name: "Starter", token: PLAN_TOKEN_XLM, amount: "10000000", period: 2_592_000, active: 1, ledger: 0, trial: 604800 },
+        { id: 2, merchant: MERCHANT, name: "Growth, Plus", token: PLAN_TOKEN_USDC, amount: "20000000", period: 2_592_000, active: 0, ledger: 0 },
+      ],
+    });
+    apiMock.mandatesFor.mockResolvedValue({
+      mandates: [
+        { id: 10, subscriber: SUB_A, merchant: MERCHANT, plan_id: 1, amount: "10000000", period: 2_592_000, next_charge: 1_900_000_000, last_charge: 1_800_000_000, charges_made: 2, max_charges: 12, fee_bps: 100, status: "Active", token: PLAN_TOKEN_XLM },
+        { id: 11, subscriber: SUB_B, merchant: MERCHANT, plan_id: 2, amount: "20000000", period: 2_592_000, next_charge: 1_900_000_000, last_charge: 1_800_000_000, charges_made: 0, max_charges: 0, fee_bps: 100, status: "Paused", token: PLAN_TOKEN_USDC },
+        { id: 12, subscriber: SUB_A, merchant: MERCHANT, plan_id: 1, amount: "10000000", period: 2_592_000, next_charge: 0, last_charge: 1_800_000_000, charges_made: 1, max_charges: 12, fee_bps: 100, status: "Cancelled", token: PLAN_TOKEN_XLM },
+      ],
+    });
+  });
+
+  it("downloads one CSV row per plan", async () => {
+    render(<MerchantPage />);
+
+    const button = await screen.findByRole("button", { name: "Export plans" });
+    await waitFor(() => expect((button as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(button);
+
+    await waitFor(() => expect(blobs).toHaveLength(1));
+    const lines = (await blobs[0]!.text()).split("\n");
+    expect(lines[0]).toBe(
+      "plan id,plan name,token,token contract,amount,period seconds,active,trial seconds,subscribers",
+    );
+    expect(lines).toHaveLength(3);
+    expect(lines[1]).toBe(
+      `1,Starter,XLM,${PLAN_TOKEN_XLM},1,2592000,Active,604800,1`,
+    );
+    expect(lines[2]).toContain('"Growth, Plus"');
+    expect(lines[2]).toContain(",Inactive,0,1");
+  });
+
+  it("downloads only currently active mandates", async () => {
+    render(<MerchantPage />);
+
+    const button = await screen.findByRole("button", { name: "Export active mandates" });
+    await waitFor(() => expect((button as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(button);
+
+    await waitFor(() => expect(blobs).toHaveLength(1));
+    const lines = (await blobs[0]!.text()).split("\n");
+    expect(lines).toHaveLength(2);
+    expect(lines[1]).toContain("10,");
+    expect(lines[1]).toContain("Active");
+    expect(lines.join("\n")).not.toContain("11,");
+    expect(lines.join("\n")).not.toContain("Cancelled");
+  });
+
+  it("disables both exports when there is nothing to download", async () => {
+    apiMock.plans.mockResolvedValue({ plans: [] });
+    apiMock.mandatesFor.mockResolvedValue({ mandates: [] });
+    render(<MerchantPage />);
+
+    const plansButton = await screen.findByRole("button", { name: "Export plans" });
+    const mandatesButton = await screen.findByRole("button", { name: "Export active mandates" });
+    await waitFor(() => {
+      expect((plansButton as HTMLButtonElement).disabled).toBe(true);
+      expect((mandatesButton as HTMLButtonElement).disabled).toBe(true);
+    });
+    expect(blobs).toHaveLength(0);
+  });
+
+  it("explains a download failure instead of silently doing nothing", async () => {
+    Object.defineProperty(URL, "createObjectURL", {
+      configurable: true,
+      value: vi.fn(() => {
+        throw new Error("blob unavailable");
+      }),
+    });
+    render(<MerchantPage />);
+
+    const button = await screen.findByRole("button", { name: "Export plans" });
+    await waitFor(() => expect((button as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(button);
+
+    expect(
+      await screen.findByText("Could not build the plan export. Nothing was downloaded."),
+    ).toBeTruthy();
+  });
+});
+
+describe("MerchantPage plan performance table (#277)", () => {
+  const NOW = Math.floor(Date.now() / 1000);
+
+  beforeEach(() => {
+    apiMock.plans.mockResolvedValue({
+      plans: [
+        { id: 1, merchant: MERCHANT, name: "Starter", token: PLAN_TOKEN_XLM, amount: "10000000", period: 2_592_000, active: 1, ledger: 0 },
+        { id: 2, merchant: MERCHANT, name: "Growth", token: PLAN_TOKEN_XLM, amount: "20000000", period: 2_592_000, active: 1, ledger: 0 },
+      ],
+    });
+    apiMock.mandatesFor.mockResolvedValue({
+      mandates: [
+        { id: 10, subscriber: "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF", merchant: MERCHANT, plan_id: 1, amount: "10000000", period: 2_592_000, next_charge: NOW + 86_400, last_charge: NOW, charges_made: 1, max_charges: 0, fee_bps: 100, status: "Active", token: PLAN_TOKEN_XLM },
+        { id: 11, subscriber: "GBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBWHF", merchant: MERCHANT, plan_id: 1, amount: "20000000", period: 2_592_000, next_charge: NOW + 86_400, last_charge: NOW, charges_made: 1, max_charges: 0, fee_bps: 100, status: "Active", token: PLAN_TOKEN_XLM },
+        { id: 12, subscriber: "GCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCWHF", merchant: MERCHANT, plan_id: 1, amount: "10000000", period: 2_592_000, next_charge: 0, last_charge: NOW - 45 * 86_400, charges_made: 1, max_charges: 0, fee_bps: 100, status: "Cancelled", token: PLAN_TOKEN_XLM },
+        { id: 13, subscriber: "GDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDWHF", merchant: MERCHANT, plan_id: 2, amount: "20000000", period: 2_592_000, next_charge: 0, last_charge: 0, charges_made: 0, max_charges: 0, fee_bps: 100, status: "Cancelled", token: PLAN_TOKEN_XLM },
+      ],
+    });
+  });
+
+  it("shows active subscribers, committed MRR and churn per plan and responds to the window", async () => {
+    render(<MerchantPage />);
+
+    const table = await screen.findByRole("table", {
+      name: "Plan performance for the selected window",
+    });
+    expect(within(table).getByRole("columnheader", { name: "Plan" }).getAttribute("scope")).toBe("col");
+    expect(within(table).getByRole("columnheader", { name: "Active subscribers" }).getAttribute("scope")).toBe("col");
+    expect(within(table).getByRole("columnheader", { name: "Committed MRR" }).getAttribute("scope")).toBe("col");
+    expect(within(table).getByRole("columnheader", { name: "Churn" }).getAttribute("scope")).toBe("col");
+
+    const starter = within(table).getByRole("rowheader", { name: "Starter" }).closest("tr")!;
+    expect(starter.textContent).toContain("2");
+    expect(starter.textContent).toContain("3 XLM");
+    expect(starter.textContent).toContain("33.3% (1 churned)");
+
+    const growth = within(table).getByRole("rowheader", { name: "Growth" }).closest("tr")!;
+    expect(growth.textContent).toContain("0");
+    expect(growth.textContent).toContain("—");
+
+    fireEvent.change(screen.getByLabelText("Window"), { target: { value: "30" } });
+    await waitFor(() => {
+      const row = within(table).getByRole("rowheader", { name: "Starter" }).closest("tr")!;
+      expect(row.textContent).toContain("0% (0 churned)");
+      expect(row.textContent).not.toContain("33.3%");
+    });
+  });
+});
+
+describe("MerchantPage onboarding empty state (#278)", () => {
+  it("guides a new merchant to create the first plan and focuses the form", async () => {
+    render(<MerchantPage />);
+
+    expect(await screen.findByText("Create your first plan")).toBeTruthy();
+    expect(screen.getByText("Start accepting payments")).toBeTruthy();
+    const action = screen.getByRole("link", { name: "Create a plan" });
+    expect(action.getAttribute("href")).toBe("#publish-plan");
+
+    fireEvent.click(action);
+    expect(document.activeElement).toBe(screen.getByLabelText("Plan name"));
+  });
+});
+
+describe("MerchantPage duplicate plan action (#279)", () => {
+  it("pre-fills the publish form with the plan preset, price, period and trial", async () => {
+    apiMock.plans.mockResolvedValue({
+      plans: [
+        { id: 7, merchant: MERCHANT, name: "Starter", token: PLAN_TOKEN_XLM, amount: "10000000", period: 2_592_000, active: 1, ledger: 0, trial: 604800 },
+      ],
+    });
+    render(<MerchantPage />);
+
+    await within(planList()).findByText("Starter");
+    fireEvent.click(screen.getByRole("button", { name: "Duplicate" }));
+
+    expect((screen.getByLabelText("Plan name") as HTMLInputElement).value).toBe("Starter");
+    expect((screen.getByLabelText(/price/i) as HTMLInputElement).value).toBe("1");
+    expect((screen.getByLabelText("Billing period") as HTMLSelectElement).value).toBe("2592000");
+    expect((screen.getByLabelText("Free trial") as HTMLSelectElement).value).toBe("604800");
+    expect(screen.getByText(/Pre-filled from plan #7/)).toBeTruthy();
+    expect(document.activeElement).toBe(screen.getByLabelText("Plan name"));
+  });
+
+  it("translates a custom billing period into the custom period controls before publishing", async () => {
+    apiMock.plans.mockResolvedValue({
+      plans: [
+        { id: 8, merchant: MERCHANT, name: "Custom", token: PLAN_TOKEN_XLM, amount: "25000000", period: 1_209_600, active: 1, ledger: 0 },
+      ],
+    });
+    render(<MerchantPage />);
+
+    await within(planList()).findByText("Custom");
+    fireEvent.click(screen.getByRole("button", { name: "Duplicate" }));
+
+    expect((screen.getByLabelText("Billing period") as HTMLSelectElement).value).toBe("custom");
+    expect((screen.getByLabelText("Custom period") as HTMLInputElement).value).toBe("14");
+    expect((screen.getByLabelText("Unit") as HTMLSelectElement).value).toBe("day");
+    expect((screen.getByLabelText(/price/i) as HTMLInputElement).value).toBe("2.5");
+
+    fireEvent.click(screen.getByRole("button", { name: "Publish plan" }));
+    await waitFor(() =>
+      expect(payflowMock.createPlan).toHaveBeenCalledWith(MERCHANT, wallet.signXdr, {
+        token: PLAN_TOKEN_XLM,
+        amount: 25_000_000n,
+        period: 1_209_600,
+        name: "Custom",
+      }),
+    );
+    await waitFor(() => expect(screen.queryByText(/Pre-filled from plan #8/)).toBeNull());
+  });
 });
 
 /**

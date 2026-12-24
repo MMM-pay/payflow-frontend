@@ -15,25 +15,12 @@ export const direction = (locale: Locale): "ltr" | "rtl" => isRtlLocale(locale) 
 
 const numberFormatters = new Map<string, Intl.NumberFormat>();
 
-/** Constructing an Intl formatter is costly, so each configuration is built once. */
-export function numberFormatterFor(locale: Locale, options: Intl.NumberFormatOptions = {}): Intl.NumberFormat {
-  const key = `${locale}:${JSON.stringify(options)}`;
+export function numberFormatterFor(locale: Locale, options?: Intl.NumberFormatOptions): Intl.NumberFormat {
+  const key = options ? `${locale}:${JSON.stringify(options)}` : locale;
   let formatter = numberFormatters.get(key);
   if (!formatter) {
     formatter = new Intl.NumberFormat(localeTag(locale), options);
     numberFormatters.set(key, formatter);
-  }
-  return formatter;
-}
-
-const dateTimeFormatters = new Map<string, Intl.DateTimeFormat>();
-
-function dateTimeFormatterFor(locale: Locale, options: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
-  const key = `${locale}:${JSON.stringify(options)}`;
-  let formatter = dateTimeFormatters.get(key);
-  if (!formatter) {
-    formatter = new Intl.DateTimeFormat(localeTag(locale), options);
-    dateTimeFormatters.set(key, formatter);
   }
   return formatter;
 }
@@ -144,6 +131,18 @@ export function formatCurrencyValue(
       default: return part.value;
     }
   }).join("");
+}
+
+const dateTimeFormatters = new Map<string, Intl.DateTimeFormat>();
+
+function dateTimeFormatterFor(locale: Locale, options: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
+  const key = `${locale}:${JSON.stringify(options)}`;
+  let formatter = dateTimeFormatters.get(key);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat(localeTag(locale), options);
+    dateTimeFormatters.set(key, formatter);
+  }
+  return formatter;
 }
 
 export function formatDate(seconds: number, locale: Locale): string {
