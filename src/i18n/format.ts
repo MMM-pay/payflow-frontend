@@ -246,14 +246,6 @@ export function formatFeeBps(bps: number, locale: Locale): string {
   return numberFormatterFor(locale, { style: "percent", maximumFractionDigits: 2 }).format(Number.isFinite(bps) && bps > 0 ? bps / 10_000 : 0);
 }
 
-export function formatWithUnit(
-  value: number,
-  unit: Intl.NumberFormatOptions["unit"],
-  locale: Locale,
-): string {
-  return numberFormatterFor(locale, { style: "unit", unit, unitDisplay: "long" }).format(value);
-}
-
 /** Localize the exact decimal output of the existing bigint oracle estimator. */
 export function formatUsdString(value: string, locale: Locale): string {
   if (locale === "en") return value;
