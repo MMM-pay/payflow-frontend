@@ -22,6 +22,7 @@ function History({ merchant, webhookId }: { merchant: string; webhookId: string 
   const { t: tr, translateMessage, formatExactTime, formatNumber } = useI18n();
   const [rows, setRows] = useState<WebhookDelivery[] | null>(null);
   const [busy, setBusy] = useState(false);
+  const [redelivering, setRedelivering] = useState<string | number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const request = useRef<AbortController | null>(null);
   const mounted = useRef(true);
@@ -56,6 +57,22 @@ function History({ merchant, webhookId }: { merchant: string; webhookId: string 
     }
   }
 
+  async function redeliver(row: WebhookDelivery) {
+    if (redelivering !== null) return;
+    setRedelivering(row.id);
+    setError(null);
+    try {
+      const result = await api.redeliverWebhook(merchant, webhookId, String(row.id));
+      if (!mounted.current) return;
+      if (!result?.ok) setError("Could not redeliver webhook. Try again.");
+      else await refresh();
+    } catch (err) {
+      if (mounted.current) setError(err instanceof Error ? err.message : "Could not redeliver webhook. Try again.");
+    } finally {
+      if (mounted.current) setRedelivering(null);
+    }
+  }
+
   return (
     <section className="mt-4 min-w-0 border-t border-edge pt-3" aria-label={tr("Delivery history for webhook {0}", { "0": webhookId })} aria-busy={busy}>
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -76,6 +93,7 @@ function History({ merchant, webhookId }: { merchant: string; webhookId: string 
             return (
               <li key={`${row.id}:${row.attempt}:${index}`} className="rounded border border-edge p-3 text-sm">
                 <p className="break-all font-medium">{row.event_id}</p>
+                {row.event_type && <p className="text-xs text-muted">{row.event_type}</p>}
                 <p className={outcome.startsWith("Failed") ? "text-danger" : "text-soft"}>{translateMessage(outcome)}</p>
                 <dl className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-3">
                   <div><dt className="text-xs text-muted">{tr("Status code")}</dt><dd>{row.http_status ??tr("No response")}</dd></div>
@@ -83,6 +101,11 @@ function History({ merchant, webhookId }: { merchant: string; webhookId: string 
                   <div><dt className="text-xs text-muted">{tr("Next retry (UTC)")}</dt><dd className="break-words">{row.status === "pending" && row.retry_at ? formatExactTime(row.retry_at) :tr("None scheduled")}</dd></div>
                 </dl>
                 {row.error && <p className="mt-2 break-words text-danger">{row.error}</p>}
+                {outcome.startsWith("Failed") && (
+                  <button type="button" className="btn-ghost mt-2 text-xs" disabled={busy || redelivering !== null} onClick={() => void redeliver(row)}>
+                    {redelivering === row.id ? "Redelivering…" : "Redeliver"}
+                  </button>
+                )}
               </li>
             );
           })}

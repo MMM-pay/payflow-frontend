@@ -1,13 +1,18 @@
 import { describe, expect, it } from "vitest";
 import {
+  activeMandatesFilename,
+  buildActiveMandatesCsv,
   buildCsv,
   buildPaymentsCsv,
+  buildPlansCsv,
   buildSubscribersCsv,
   exportFilename,
   paymentsFilename,
+  plansFilename,
   subscribersFilename,
   type ChargeRow,
   type PaymentRow,
+  type PlanRow,
   type SubscriberRow,
 } from "@/lib/csv";
 import { shortAddress } from "@/lib/format";
@@ -180,5 +185,95 @@ describe("paymentsFilename", () => {
   it("includes the full subscriber address and the date range", () => {
     const name = paymentsFilename(ADDRESS, "2026-01-01", "2026-01-31");
     expect(name).toBe(`payflow-payments-${ADDRESS}-2026-01-01_to_2026-01-31.csv`);
+  });
+});
+
+describe("buildPlansCsv", () => {
+  const plan = (over: Partial<PlanRow> = {}): PlanRow => ({
+    planId: 4,
+    name: "Pro Monthly",
+    token: "XLM",
+    tokenContract: "token-contract.testnet",
+    amount: "5",
+    periodSeconds: 2_592_000,
+    active: "Active",
+    trialSeconds: 604_800,
+    subscribers: 12,
+    ...over,
+  });
+
+  it("writes one row per plan with its price, status, trial and subscriber count", () => {
+    const csv = buildPlansCsv([
+      plan(),
+      plan({ planId: 5, name: "Legacy", active: "Inactive", trialSeconds: 0, subscribers: 0 }),
+    ]);
+    const lines = csv.split("\n");
+    expect(lines[0]).toBe(
+      "plan id,plan name,token,token contract,amount,period seconds,active,trial seconds,subscribers",
+    );
+    expect(lines).toHaveLength(3);
+    expect(lines[1]).toBe(
+      "4,Pro Monthly,XLM,token-contract.testnet,5,2592000,Active,604800,12",
+    );
+    expect(lines[2]).toBe(
+      "5,Legacy,XLM,token-contract.testnet,5,2592000,Inactive,0,0",
+    );
+  });
+
+  it("escapes commas and quotes in plan names and token symbols", () => {
+    const csv = buildPlansCsv([plan({ name: 'Pro, "Plus"', token: "USD,C" })]);
+    expect(csv).toContain('"Pro, ""Plus"""');
+    expect(csv).toContain('"USD,C"');
+  });
+
+  it("handles an empty list with just the header", () => {
+    expect(buildPlansCsv([])).toBe(
+      "plan id,plan name,token,token contract,amount,period seconds,active,trial seconds,subscribers",
+    );
+  });
+});
+
+describe("plansFilename", () => {
+  it("includes the short merchant address and export date", () => {
+    const address = "merchant.testnet";
+    expect(plansFilename(address, "2026-12-23")).toBe(
+      `payflow-plans-${shortAddress(address)}-2026-12-23.csv`,
+    );
+  });
+});
+
+describe("buildActiveMandatesCsv", () => {
+  const mandate: SubscriberRow = {
+    mandateId: 9,
+    subscriber: "sub-b.testnet",
+    planId: 4,
+    planName: "Pro Monthly",
+    status: "Active",
+    amount: "5",
+    token: "XLM",
+    periodSeconds: 2_592_000,
+    chargesMade: 2,
+    maxCharges: 0,
+    nextCharge: "2026-12-30T00:00:00.000Z",
+  };
+
+  it("uses the selected-subscriber columns so both exports stay consistent", () => {
+    expect(buildActiveMandatesCsv([mandate])).toBe(buildSubscribersCsv([mandate]));
+    expect(buildActiveMandatesCsv([mandate]).split("\n")[0]).toBe(
+      "mandate id,subscriber,plan id,plan name,status,amount,token,period seconds,charges made,max charges,next charge",
+    );
+  });
+
+  it("handles an empty list with just the header", () => {
+    expect(buildActiveMandatesCsv([])).toBe(buildSubscribersCsv([]));
+  });
+});
+
+describe("activeMandatesFilename", () => {
+  it("includes the short merchant address and export date", () => {
+    const address = "merchant.testnet";
+    expect(activeMandatesFilename(address, "2026-12-23")).toBe(
+      `payflow-active-mandates-${shortAddress(address)}-2026-12-23.csv`,
+    );
   });
 });
