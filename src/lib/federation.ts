@@ -18,7 +18,7 @@ import { StrKey } from "@stellar/stellar-sdk/base";
  */
 
 /** How long one network step may take before it is abandoned. */
-export const FEDERATION_TIMEOUT_MS = 6_000;
+const FEDERATION_TIMEOUT_MS = 6_000;
 
 export type FederationAddress = {
   /** Local part before the `*`. */

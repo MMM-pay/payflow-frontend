@@ -64,7 +64,7 @@ export function statementMonthLabel(month: string): string {
 }
 
 /** One day row of the statement, for the printable breakdown. */
-export interface StatementDay {
+interface StatementDay {
   /** Unix seconds at UTC midnight. */
   start: number;
   gross: bigint;
