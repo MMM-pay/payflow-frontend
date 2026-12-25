@@ -201,17 +201,6 @@ function SubscribeInner() {
   const tokenParam = searchParams?.get("token") ?? "all";
 
   const [sort, setSort] = useState<PlanSortOption>(sortParam);
-  const [showExplainer, setShowExplainer] = useState(() => {
-    if (typeof window === "undefined") return false;
-    return localStorage.getItem("payflow.subscribe.explainer.seen") !== "true";
-  });
-
-  function dismissExplainer() {
-    setShowExplainer(false);
-    if (typeof window !== "undefined") {
-      localStorage.setItem("payflow.subscribe.explainer.seen", "true");
-    }
-  }
   const [period, setPeriod] = useState<PlanPeriodOption>(periodParam);
   const [query, setQuery] = useState(queryParam);
   const [tokenFilter, setTokenFilter] = useState(tokenParam);
@@ -637,33 +626,6 @@ function SubscribeInner() {
 
   return (
     <div className="space-y-6">
-      {showExplainer && (
-        <div className="rounded-lg border border-edge bg-surface p-4 shadow-sm" role="region" aria-label={tr("How subscriptions work")}>
-          <div className="flex items-start justify-between gap-4">
-            <div className="space-y-2">
-              <h2 className="font-semibold text-lg">{tr("How subscriptions work")}</h2>
-              <ol className="list-decimal list-inside space-y-1 text-sm text-muted">
-                <li>{tr("You deposit funds into a vault you control.")}</li>
-                <li>{tr("The merchant charges your vault on a schedule.")}</li>
-                <li>{tr("Cancel any time — remaining funds are yours.")}</li>
-              </ol>
-              <p className="text-xs text-muted pt-1">
-                <Link href="/docs" className="text-accent hover:underline">
-                  {tr("Read full documentation")}
-                </Link>
-              </p>
-            </div>
-            <button
-              type="button"
-              className="btn-ghost text-xs px-2 py-1"
-              onClick={dismissExplainer}
-            >
-              {tr("Got it")}
-            </button>
-          </div>
-        </div>
-      )}
-
       <div>
         <h1 className="text-2xl font-semibold tracking-tight">
           {sharedPlan ? sharedPlan.name || tr("Available plans") : tr("Available plans")}
