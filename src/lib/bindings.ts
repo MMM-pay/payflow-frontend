@@ -367,18 +367,25 @@ export const subscriptionMethods = {
   /**
    * `max_charges` is settled with `set_max_charges` after subscribing, so the
    * argument is part of the call signature but not of the contract call.
+   * `referrer` is optional: when provided it is forwarded as the referrer
+   * address to `create_mandate`; silently omitted when the plan has no
+   * referral scheme or the contract does not support it.
    */
-  subscribe: writeMethod<[planId: number | bigint, maxCharges: number]>(
+  subscribe: writeMethod<[planId: number | bigint, maxCharges: number, referrer?: string]>(
     "subscribe",
     "subscription",
     // The contract's `subscribe(subscriber, plan_id, max_charges)` takes three
     // arguments; omitting `max_charges` makes the Wasm VM reject the call with
     // MismatchingParameterLen. 0 keeps the mandate open-ended.
-    (source, planId, maxCharges) => [
-      arg.address(source),
-      arg.u64(planId),
-      arg.u32(maxCharges),
-    ],
+    (source, planId, maxCharges, referrer) => {
+      const args: xdr.ScVal[] = [
+        arg.address(source),
+        arg.u64(planId),
+        arg.u32(maxCharges),
+      ];
+      if (referrer) args.push(arg.address(referrer));
+      return args;
+    },
   ),
   cancel: writeMethod<[mandateId: number | bigint]>(
     "cancel",

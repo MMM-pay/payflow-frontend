@@ -2,7 +2,10 @@ import { describe, expect, it } from "vitest";
 import {
   PERIODS_ERROR,
   amountForPeriods,
+  coverageDurationText,
   depositCoverage,
+  depositDuration,
+  depositMinimumWarning,
   parseDepositPeriods,
   periodsForAmount,
   periodsToAmountText,
@@ -82,5 +85,57 @@ describe("depositCoverage", () => {
     expect(depositCoverage("periods", "3", 0n, 7).error).toBe(
       "This plan has no price to cover.",
     );
+  });
+});
+
+describe("plain-time deposit coverage", () => {
+  it("describes monthly periods as months", () => {
+    expect(depositDuration(4, 2_592_000)).toEqual({ count: 4, unit: "month" });
+    expect(coverageDurationText(4, 2_592_000)).toBe("about 4 months");
+    expect(coverageDurationText(1, 2_592_000)).toBe("about 1 month");
+  });
+
+  it("uses exact larger units and rounds custom lengths", () => {
+    expect(coverageDurationText(12, 2_592_000)).toBe("about 12 months");
+    expect(coverageDurationText(365, 86_400)).toBe("about 1 year");
+    expect(coverageDurationText(2, 604_800)).toBe("about 2 weeks");
+    expect(coverageDurationText(3, 600)).toBe("about 30 minutes");
+    expect(depositDuration(1, 90)).toEqual({ count: 2, unit: "minute" });
+  });
+
+  it("returns null when coverage or the period is unusable", () => {
+    expect(depositDuration(null, 2_592_000)).toBeNull();
+    expect(depositDuration(0, 2_592_000)).toBeNull();
+    expect(depositDuration(3, 0)).toBeNull();
+    expect(coverageDurationText(null)).toBeNull();
+    expect(coverageDurationText(3, Number.NaN)).toBeNull();
+  });
+});
+
+describe("low-deposit warning", () => {
+  it("warns when the amount covers less than one full period", () => {
+    expect(depositMinimumWarning(2_000_000n, PRICE)).toEqual({
+      shortfall: 3_000_000n,
+      requiredPeriods: 1,
+    });
+    expect(depositMinimumWarning(PRICE, PRICE)).toBeNull();
+    expect(depositMinimumWarning(amountForPeriods(2, PRICE), PRICE)).toBeNull();
+  });
+
+  it("includes the protocol fee when the rate is known", () => {
+    expect(depositMinimumWarning(PRICE, PRICE, 100)).toEqual({
+      shortfall: 50_000n,
+      requiredPeriods: 1,
+    });
+    expect(depositMinimumWarning(5_050_000n, PRICE, 100)).toBeNull();
+  });
+
+  it("supports a higher minimum period count and ignores unusable inputs", () => {
+    const warning = depositMinimumWarning(PRICE, PRICE, null, 3);
+    expect(warning).toEqual({ shortfall: 10_000_000n, requiredPeriods: 3 });
+    expect(depositMinimumWarning(null, PRICE)).toBeNull();
+    expect(depositMinimumWarning(0n, PRICE)).toBeNull();
+    expect(depositMinimumWarning(PRICE, 0n)).toBeNull();
+    expect(depositMinimumWarning(PRICE, PRICE, null, 0)).toBeNull();
   });
 });

@@ -21,8 +21,6 @@ import {
 } from "@/lib/csv";
 import {
   chainMandatesOf,
-  sortVaultEventsNewestFirst,
-
   vaultEventLabel,
   vaultEventTone,
 } from "@/lib/chain";
@@ -47,7 +45,7 @@ const DEFAULT_TOKENS: readonly ConfiguredToken[] = [
   },
 ];
 import { nextChargeAmount, remainingDiscountCharges } from "@/lib/discount";
-import { mandateIsPastDue, mandatePastDueUntil, mandatePauseUntil, mandateSupportsSpendLimit, validateRecipient } from "@/lib/payflow-core";
+import { mandateIsPastDue, mandatePastDueUntil, mandatePauseUntil, mandateSupportsSpendLimit } from "@/lib/payflow-core";
 // The SDK-backed contract module loads on demand, so the Stellar SDK
 // stays out of this route's first-load bundle.
 import { loadPayflow, payflow, server } from "@/lib/lazy-payflow";
@@ -55,10 +53,8 @@ import { mandatePendingTransfer, mandateSupportsTransfer } from "@/lib/payflow-c
 import { groupMandatesByStatus, mandateStatus } from "@/lib/mandate-status";
 import { createdAtDate, paymentDateRange, paymentRow, sortPaymentsNewestFirst } from "@/lib/payments";
 import {
-  buildReceiptData,
   downloadReceipt,
   formatReceiptDate,
-  type ReceiptData,
 } from "@/lib/receipt";
 import { vaultCommitment } from "@/lib/vault";
 import { useWallet } from "@/lib/wallet";
@@ -75,35 +71,43 @@ import {
   type ScheduledReminder,
 } from "@/lib/reminders";
 import {
-  checkWithdraw,
-  fromStroops,
   minPauseDate,
   parsePauseDate,
   resumeDate,
   shortAddress,
   maxDeposit,
+  parseStellarAddress,
 } from "@/lib/format";
+import { useAddressResolution } from "@/lib/useAddressResolution";
 import { buildChargeSchedule, chargeShortfall } from "@/lib/schedule";
 import { computeVaultRunway } from "@/lib/runway";
 
 import { loadTokenMeta, metaFor, useTokenMetas } from "@/lib/token";
 import { VirtualList } from "@/components/VirtualList";
+import { TransactionHistory } from "@/components/TransactionHistory";
 import { cursorPage, TABLE_PAGE_SIZE } from "@/lib/pagination";
 import { AmountInput } from "@/components/AmountInput";
+import { VaultWithdrawPanel } from "@/components/VaultWithdrawPanel";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { confirmTitle } from "@/lib/confirm-title";
-import { observeContractRecord } from "@/lib/contract-compat";
+
+
 import { ContractVersionNotice } from "@/components/ContractVersionNotice";
 import { SyncLagIndicator } from "@/components/SyncLagIndicator";
 import { StaleDataNotice } from "@/components/StaleDataNotice";
 import { Money } from "@/components/Money";
+import { VaultBalanceChart } from "@/components/VaultBalanceChart";
 import { NotificationCentre } from "@/components/NotificationCentre";
-import { evaluateSubscriberNotifications } from "@/lib/notifications";
+import {
+  evaluateSubscriberNotifications,
+  getPushPermission,
+  isPushSupported,
+  requestPushPermission,
+} from "@/lib/notifications";
 import { LoadingButton } from "@/components/LoadingButton";
 import {
   Badge,
   Empty,
-  InlineError,
   MerchantAccount,
   Notice,
   Panel,
@@ -252,13 +256,13 @@ function PaymentHistoryPanel({
 }
 
 function AccountInner() {
-  const { checkAmount, t: tr, formatDate, parseAmount, formatAmount, formatPeriod, translateMessage, describeTrialEnd, discountBadge, formatTokenValue, formatNumber, localeTag } = useI18n();
+  const { checkAmount, t: tr, formatDate, parseAmount, formatAmount, formatPeriod, translateMessage, describeTrialEnd, discountBadge, formatTokenValue, formatNumber } = useI18n();
   const searchParams = useSearchParams();
   const paramAddress = searchParams?.get("address");
+  // A `?address=` may be a plain `G…` or a muxed `M…` address; pages always
+  // read the base account because contracts only understand `G…`.
   const targetAddress =
-    paramAddress && StrKey.isValidEd25519PublicKey(paramAddress.trim())
-      ? paramAddress.trim()
-      : null;
+    (paramAddress ? parseStellarAddress(paramAddress)?.account : null) ?? null;
 
   const { address, networkMismatch, signXdr, connect, connecting, refreshAccount } =
     useWallet();
@@ -269,6 +273,16 @@ function AccountInner() {
   // is connected or the connected wallet's address differs from the target.
   const isReadOnly = Boolean(targetAddress && (!address || address !== targetAddress));
 
+  const [pushOptedIn, setPushOptedIn] = useState(false);
+  const [pushBusy, setPushBusy] = useState(false);
+
+  async function handlePushOptIn() {
+    if (isReadOnly) return;
+    setPushBusy(true);
+    const granted = await requestPushPermission();
+    setPushOptedIn(granted);
+    setPushBusy(false);
+  }
   const [amount, setAmount] = useState("");
   // The wallet reports the native balance through its account state; a
   // balance it has not read yet is null, not zero.
@@ -354,24 +368,14 @@ function AccountInner() {
   ]);
   const vaultMeta = metaFor(metas, config.contracts.token);
 
-  /** Whether the recipient address and amount are right to submit right now. */
-  const recipientDisplayError = fundRecipient.trim()
-    ? validateRecipient(fundRecipient)
-    : null;
+  /** Recipient resolution for the two address inputs (`G…`, `M…`, or `name*domain`). */
+  const fundRecipientState = useAddressResolution(fundRecipient);
+  const transferRecipientState = useAddressResolution(transferTo);
+  const recipientDisplayError = fundRecipientState.error;
   const fundAmountCheck = checkAmount(fundAmount, vaultMeta.decimals);
   const fundStroops = fundAmountCheck.ok ? fundAmountCheck.stroops : 0n;
 
-  /** Whether the new address typed into a transfer form is a valid G… StrKey. */
-  const transferDisplayError = transferTo.trim()
-    ? validateRecipient(transferTo)
-    : null;
-
-  /** Whether the amount can be withdrawn right now: parses and fits the vault. */
-  const withdrawCheck = checkWithdraw(amount, balance, vaultMeta.decimals, localeTag);
-  // The amount field shows its own message for a malformed entry; anything
-  // else (too large for the balance, balance still loading) is the
-  // withdrawal's to explain, so only one message is on screen at a time.
-  const withdrawError = amount.trim() !== "" && !withdrawCheck.ok ? withdrawCheck.message : null;
+  const transferDisplayError = transferRecipientState.error;
 
   // Clear page-level messages and exports when the shown account changes.
   useEffect(() => {
@@ -654,8 +658,8 @@ function AccountInner() {
 
   /** Reveal Keep/Confirm for the sponsor deposit. One recipient at a time. */
   async function fundAnother() {
-    if (recipientDisplayError || !fundAmountCheck.ok) return;
-    setFundFor(fundRecipient.trim());
+    if (!fundRecipientState.account || fundRecipientState.resolving || !fundAmountCheck.ok) return;
+    setFundFor(fundRecipientState.account);
   }
 
   async function fundConfirmed() {
@@ -678,9 +682,9 @@ function AccountInner() {
   }
 
   async function transferConfirmed(mandateId: number) {
-    if (!address || !signXdr || transferDisplayError) return;
+    if (!address || !signXdr || transferDisplayError || !transferRecipientState.account) return;
     await run(`transfer-${mandateId}`, () =>
-      payflow.transferMandate(address, signXdr, mandateId, transferTo.trim()),
+      payflow.transferMandate(address, signXdr, mandateId, transferRecipientState.account!),
     );
     setTransferFor(null);
     setTransferTo("");
@@ -1072,12 +1076,14 @@ function AccountInner() {
           hint={
             runway && runway.hasActiveMandates
               ? runway.runsOutDate
-                ?tr("until {0}", { "0": formatDate(runway.runsOutDate) })
-                :tr("fully funded")
-              :tr("subscriptions billable")
+                ? tr("until {0}", { "0": formatDate(runway.runsOutDate) })
+                : tr("fully funded")
+              : tr("subscriptions billable")
           }
         />
       </div>
+
+      <VaultBalanceChart points={[]} meta={vaultMeta} />
 
       {runway?.isLow && runway.hasActiveMandates && (
         <Notice tone="error">
@@ -1112,6 +1118,28 @@ function AccountInner() {
         defaultOpen={Boolean(runway?.isLow && runway.hasActiveMandates)}
         className="mb-4"
       />
+
+      {!isReadOnly && isPushSupported() && (
+        <Panel
+          title={tr("Push Notifications")}
+          subtitle={tr("Opt-in to receive a reminder 24 hours before your upcoming charge.")}
+        >
+          <div className="flex items-center justify-between">
+            <div>
+              <p className="font-medium text-sm">{tr("Upcoming Charge Reminders")}</p>
+              <p className="text-xs text-muted">{tr("Get notified with plan name, amount, and quick access to add funds.")}</p>
+            </div>
+            <button
+              type="button"
+              className="btn-primary text-xs"
+              disabled={pushBusy || pushOptedIn || getPushPermission() === 'granted'}
+              onClick={() => void handlePushOptIn()}
+            >
+              {pushBusy ? tr("Requesting…") : pushOptedIn || getPushPermission() === 'granted' ? tr("Opted In") : tr("Opt-in to Push")}
+            </button>
+          </div>
+        </Panel>
+      )}
       {error && <Notice tone="error">{translateMessage(error)}</Notice>}
       {info && (
         <Notice tone="info">
@@ -1132,107 +1160,34 @@ function AccountInner() {
       )}
 
       {!isReadOnly && (
-        <Panel
-          title={tr("Fund your vault")}
-          subtitle={tr(
-            "Charges are debited from this balance. Withdraw at any time — nothing is locked, but a withdrawal can stop upcoming charges: the next one fails if it finds the vault short.",
-          )}
-        >
-          <div className="flex flex-wrap items-end gap-3">
-            <div className="max-[359px]:w-full max-[359px]:min-w-0 min-w-[12rem] flex-1">
-              <AmountInput
-                id="amount"
-                label={tr("Amount ({0})", { "0": vaultMeta.symbol })}
-                value={amount}
-                onChange={setAmount}
-                decimals={vaultMeta.decimals}
-                placeholder="5.0"
-                disabled={busy !== null}
-                hint={
-                  nativeBalance !== null && vaultMeta.symbol === "XLM"
-                    ? tr("Wallet balance: {0}", { "0": formatAmount(nativeBalance, vaultMeta) })
-                    : tr("Accepts 5, 5.0 — and 5,0 where commas are decimals.")
-                }
-                hideError={withdrawError !== null}
-                invalid={withdrawError !== null}
-                {...(withdrawError ? { describedBy: "withdraw-amount-error" } : {})}
-              />
-              {withdrawError && (
-                <InlineError id="withdraw-amount-error">{withdrawError}</InlineError>
-              )}
-            </div>
-            <button
-              type="button"
-              className="btn-ghost"
-              disabled={busy !== null || balance === null || balance === 0n}
-              onClick={() =>
-                setAmount(fromStroops(balance ?? 0n, vaultMeta.decimals, vaultMeta.decimals))
-              }
-              aria-label="Fill the amount with the full vault balance"
-              title={`Withdraw the full balance (${formatAmount(balance ?? 0n, vaultMeta)})`}
-            >
-              Max
-            </button>
-            <button
-              type="button"
-              className="btn-ghost"
-              disabled={busy !== null || nativeBalance === null || nativeBalance === 0n}
-              onClick={() => {
-                // XLM pays the fees and the account's own reserve, so the most
-                // that can be deposited is less than the balance on screen.
-                const fill =
-                  vaultMeta.symbol === "XLM"
-                    ? maxDeposit(nativeBalance ?? 0n)
-                    : (nativeBalance ?? 0n);
-                setAmount(fromStroops(fill, vaultMeta.decimals, vaultMeta.decimals));
-              }}
-              aria-label="Fill the amount with the maximum spendable wallet balance"
-              title={
-                vaultMeta.symbol === "XLM"
-                  ? tr("Fill max spendable balance (leaving the account reserve)")
-                  : tr("Fill full wallet balance")
-              }
-            >
-              Max wallet
-            </button>
-            <LoadingButton
-              variant="primary"
-              loading={busy === "deposit"}
-              loadingText={tr("Depositing…")}
-              disabled={busy !== null || networkMismatch}
-              onClick={() =>
-                void run("deposit", () =>
+        <VaultWithdrawPanel
+          balance={balance}
+          commitment={commitment}
+          vaultMeta={vaultMeta}
+          nativeBalance={nativeBalance}
+          busy={busy}
+          networkMismatch={networkMismatch}
+          onDeposit={async (amt) => {
+            await run("deposit", () =>
                   payflow.deposit(
                     address!,
                     signXdr,
                     config.contracts.token,
-                    parseAmount(amount, vaultMeta.decimals),
+                parseAmount(amt, vaultMeta.decimals),
                   ),
-                )
-              }
-            >
-              {tr("Deposit")}
-            </LoadingButton>
-            <LoadingButton
-              variant="ghost"
-              loading={busy === "withdraw"}
-              loadingText={tr("Withdrawing…")}
-              disabled={busy !== null || networkMismatch || !withdrawCheck.ok}
-              onClick={() =>
-                void run("withdraw", () =>
+            );
+          }}
+          onWithdraw={async (amt) => {
+            await run("withdraw", () =>
                   payflow.withdraw(
                     address!,
                     signXdr,
                     config.contracts.token,
-                    parseAmount(amount, vaultMeta.decimals),
+                parseAmount(amt, vaultMeta.decimals),
                   ),
-                )
-              }
-            >
-              {tr("Withdraw")}
-            </LoadingButton>
-          </div>
-        </Panel>
+            );
+          }}
+        />
       )}
 
       {!isReadOnly && address && fundSupport === true && (
@@ -1270,13 +1225,31 @@ function AccountInner() {
                 <input
                   id="fund-recipient"
                   className="input"
-                  placeholder={tr("GABC…")}
+                  placeholder={tr("G…, M… or name*domain.com")}
                   value={fundRecipient}
                   onChange={(e) => setFundRecipient(e.target.value)}
                   aria-invalid={Boolean(recipientDisplayError)}
                   aria-describedby={recipientDisplayError ? "fund-recipient-error" : undefined}
                   disabled={busy !== null}
                 />
+                {fundRecipientState.resolving && (
+                  <p role="status" className="mt-1 text-xs text-muted">
+                    {tr("Resolving federation address…")}
+                  </p>
+                )}
+                {fundRecipientState.federation && !fundRecipientState.resolving && (
+                  <p role="status" className="mt-1 text-xs text-muted">
+                    {tr("Resolves to")}{" "}
+                    <span className="font-mono break-all">{fundRecipientState.federation.address}</span>
+                  </p>
+                )}
+                {fundRecipientState.muxed && (
+                  <p role="status" className="mt-1 text-xs text-muted">
+                    {tr("Muxed address: pays base account")}{" "}
+                    <span className="font-mono break-all">{fundRecipientState.muxed.account}</span>{" "}
+                    {tr("with id {0}.", { "0": fundRecipientState.muxed.id })}
+                  </p>
+                )}
                 {recipientDisplayError && (
                   <p id="fund-recipient-error" role="alert" className="mt-1 text-sm text-danger">
                     {translateMessage(recipientDisplayError)}
@@ -1301,6 +1274,8 @@ function AccountInner() {
                   busy !== null ||
                   networkMismatch ||
                   Boolean(recipientDisplayError) ||
+                  fundRecipientState.resolving ||
+                  !fundRecipientState.account ||
                   !fundAmountCheck.ok
                 }
                 onClick={fundAnother}
@@ -1877,7 +1852,7 @@ function AccountInner() {
                             <input
                               id={`transfer-to-${m.id}`}
                               className="input"
-                              placeholder="GABC…"
+                              placeholder="G…, M… or name*domain.com"
                               value={transferTo}
                               onChange={(e) => setTransferTo(e.target.value)}
                               aria-invalid={Boolean(transferDisplayError)}
@@ -1886,6 +1861,28 @@ function AccountInner() {
                               }
                               disabled={busy !== null}
                             />
+                            {transferRecipientState.resolving && (
+                              <p role="status" className="mt-1 text-xs text-muted">
+                                Resolving federation address…
+                              </p>
+                            )}
+                            {transferRecipientState.federation && !transferRecipientState.resolving && (
+                              <p role="status" className="mt-1 text-xs text-muted">
+                                Resolves to{" "}
+                                <span className="font-mono break-all">
+                                  {transferRecipientState.federation.address}
+                                </span>
+                              </p>
+                            )}
+                            {transferRecipientState.muxed && (
+                              <p role="status" className="mt-1 text-xs text-muted">
+                                Muxed address: pays base account{" "}
+                                <span className="font-mono break-all">
+                                  {transferRecipientState.muxed.account}
+                                </span>{" "}
+                                with id {transferRecipientState.muxed.id}.
+                              </p>
+                            )}
                             {transferDisplayError && (
                               <p
                                 id={`transfer-to-error-${m.id}`}
@@ -1903,7 +1900,8 @@ function AccountInner() {
                               busy !== null ||
                               networkMismatch ||
                               Boolean(transferDisplayError) ||
-                              !transferTo.trim()
+                              transferRecipientState.resolving ||
+                              !transferRecipientState.account
                             }
                             onClick={() => void transferConfirmed(m.id)}
                           >
