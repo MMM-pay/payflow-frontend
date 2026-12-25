@@ -20,6 +20,10 @@ import { formatDate } from "./format";
 
 export type BucketSize = "day" | "week";
 
+export type RevenueRange = "7d" | "30d" | "90d" | "all";
+
+export const REVENUE_RANGES: readonly RevenueRange[] = ["7d", "30d", "90d", "all"];
+
 const DAY = 86_400;
 const WEEK = 7 * DAY;
 
@@ -108,6 +112,20 @@ export function parseRevenue(body: unknown): RevenuePoint[] | null {
 
   points.sort((a, b) => a.start - b.start);
   return points;
+}
+
+/** The number of days a range covers, or null for all time. */
+export function rangeDays(range: RevenueRange): number | null {
+  if (range === "7d") return 7;
+  if (range === "30d") return 30;
+  if (range === "90d") return 90;
+  return null;
+}
+
+/** The earliest unix second a range includes, or undefined for all time. */
+export function rangeFrom(range: RevenueRange, now: number): number | undefined {
+  const days = rangeDays(range);
+  return days === null ? undefined : now - days * DAY;
 }
 
 /** The size of one bucket in seconds. */

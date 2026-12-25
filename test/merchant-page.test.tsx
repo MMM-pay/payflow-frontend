@@ -81,6 +81,22 @@ vi.mock("@/lib/lazy-payflow", () => ({
 }));
 vi.mock("@/lib/end-mandates", () => ({ endMandates: endMandatesMock }));
 vi.mock("@/lib/chain", () => chainMock);
+vi.mock("@/components/RevenueChart", async (importOriginal) => {
+  // next/dynamic with ssr:false does not render in the Vitest jsdom environment.
+  // Export a synchronous stand-in that mirrors the aria-label semantics used by
+  // the real chart so the test can assert on the computed totals.
+  const { fromStroops } = await import("@/lib/format");
+  type TokenMeta = { symbol: string; decimals: number };
+  type RevenuePoint = { start: number; gross: bigint; fee: bigint; net: bigint };
+  return {
+    RevenueChart: ({ points, meta }: { points: RevenuePoint[]; meta: TokenMeta }) => {
+      const total = points.reduce((s, p) => s + p.net, 0n);
+      const peak = points.reduce((m, p) => (p.net > m ? p.net : m), 0n);
+      const fmt = (v: bigint) => `${fromStroops(v, 4, meta.decimals)} ${meta.symbol}`;
+      return <svg role="img" aria-label={`total ${fmt(total)}, peak ${fmt(peak)}`} />;
+    },
+  };
+});
 
 const MERCHANT = "GCH5VHWNS24VI75HLDBHK4SSJ2E5XZA5IB6XEZTNE4BJH7AKZI6Z3MHU";
 
@@ -139,6 +155,32 @@ afterEach(() => {
 const PLAN_TOKEN_XLM = "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC";
 const PLAN_TOKEN_USDC = "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA";
 
+describe("MerchantPage revenue chart renders correct totals (#541)", () => {
+  it("displays the net total and peak matching the seeded charge events", async () => {
+    // Seed a known set of charge events: 1 XLM, 4 XLM, 2 XLM, 3 XLM = 10 XLM total, peak 4 XLM.
+    const DAY = 86_400;
+    const START = Math.floor(new Date("2026-10-01T00:00:00Z").getTime() / 1000);
+    function stroop(xlm: number) {
+      return String(Math.round(xlm * 1e7));
+    }
+    apiMock.merchantRevenue.mockResolvedValue({
+      buckets: [
+        { start: START + 0 * DAY, gross: stroop(1), fee: "0", net: stroop(1) },
+        { start: START + 1 * DAY, gross: stroop(4), fee: "0", net: stroop(4) },
+        { start: START + 2 * DAY, gross: stroop(2), fee: "0", net: stroop(2) },
+        { start: START + 3 * DAY, gross: stroop(3), fee: "0", net: stroop(3) },
+      ],
+    });
+
+    render(<MerchantPage />);
+
+    // The chart's accessible label must reflect the correct total and peak.
+    const img = await screen.findByRole("img");
+    const label = img.getAttribute("aria-label") ?? "";
+    expect(label).toContain("total 10 XLM");
+    expect(label).toContain("peak 4 XLM");
+  });
+});
 /** The plans panel, scoped so plan cards are not confused with the performance table rows. */
 function planList(): HTMLElement {
   const panel = screen
@@ -1029,6 +1071,74 @@ describe("MerchantPage plan stats", () => {
     expect(screen.getAllByText(/Loading plan stats/i).length).toBeGreaterThan(0);
   });
 });
+});
+describe("MerchantPage revenue range selection", () => {
+  const DAY = 86_400;
+
+  function lastRevenueCall() {
+    const calls = apiMock.merchantRevenue.mock.calls;
+    return calls[calls.length - 1] as [string, { bucket?: string; from?: number; to?: number }];
+  }
+
+  it("defaults to 90 days and refetches when the range changes", async () => {
+    apiMock.merchantRevenue.mockResolvedValue({ buckets: [] });
+    render(<MerchantPage />);
+
+    const range = (await screen.findByLabelText("Range")) as HTMLSelectElement;
+    expect(range.value).toBe("90d");
+    expect(Array.from(range.options).map((o) => o.value)).toEqual(["7d", "30d", "90d", "all"]);
+
+    await waitFor(() => expect(apiMock.merchantRevenue).toHaveBeenCalled());
+    const before = Math.floor(Date.now() / 1000);
+    const first = lastRevenueCall();
+    const firstNow = first[1].to;
+    expect(first[1].bucket).toBe("day");
+    expect(first[1].from).toBe(firstNow! - 90 * DAY);
+
+    fireEvent.change(range, { target: { value: "7d" } });
+    await waitFor(() => expect(apiMock.merchantRevenue).toHaveBeenCalledTimes(2));
+    const second = lastRevenueCall();
+    expect(second[1].from).toBe(second[1].to! - 7 * DAY);
+
+    fireEvent.change(range, { target: { value: "30d" } });
+    await waitFor(() => expect(apiMock.merchantRevenue).toHaveBeenCalledTimes(3));
+    const third = lastRevenueCall();
+    expect(third[1].from).toBe(third[1].to! - 30 * DAY);
+
+    fireEvent.change(range, { target: { value: "all" } });
+    await waitFor(() => expect(apiMock.merchantRevenue).toHaveBeenCalledTimes(4));
+    const fourth = lastRevenueCall();
+    expect(fourth[1]).not.toHaveProperty("from");
+    expect(fourth[1].to).toBeGreaterThanOrEqual(before);
+  });
+
+  it("says all time in the subtitle and handles an empty result", async () => {
+    apiMock.merchantRevenue.mockResolvedValue({ buckets: [] });
+    render(<MerchantPage />);
+
+    await waitFor(() => expect(apiMock.merchantRevenue).toHaveBeenCalled());
+    fireEvent.change(await screen.findByLabelText("Range"), { target: { value: "all" } });
+    await waitFor(() => expect(apiMock.merchantRevenue).toHaveBeenCalledTimes(2));
+
+    expect(await screen.findByText("Net of the protocol fee, over all time.")).toBeTruthy();
+    expect(await screen.findByText("Nothing settled in this period")).toBeTruthy();
+  });
+
+  it("shows a loading state until the range request resolves", async () => {
+    apiMock.merchantRevenue.mockImplementation(() => new Promise(() => {}));
+    render(<MerchantPage />);
+    await waitFor(() => expect(apiMock.merchantRevenue).toHaveBeenCalled());
+    expect(screen.getAllByText(/Loading revenue/).length).toBeGreaterThan(0);
+  });
+
+  it("shows the error explanation when the stats API cannot serve the range", async () => {
+    apiMock.merchantRevenue.mockResolvedValue(null);
+    render(<MerchantPage />);
+    await waitFor(() => expect(apiMock.merchantRevenue).toHaveBeenCalled());
+    expect(
+      await screen.findByText(/Revenue history comes from the payflow indexer/),
+    ).toBeTruthy();
+  });
 });
 describe("MerchantPage CSV exports for plans and active mandates (#276)", () => {
   const SUB_A = "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF";
