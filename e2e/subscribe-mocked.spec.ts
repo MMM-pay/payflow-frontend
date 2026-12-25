@@ -139,7 +139,13 @@ test("keeps the subscribe button unavailable without a wallet", async ({ page })
   await openSubscribePage(page);
 
   const card = await planCard(page);
-  await expect(card.getByRole("button", { name: "Connect wallet" })).toBeDisabled();
+  // Without a wallet the button is the enabled "Connect wallet" call to action
+  // (#540): clicking it surfaces a connect-a-wallet error and never opens the
+  // signing dialog or writes to the network.
+  const connect = card.getByRole("button", { name: "Connect wallet" });
+  await expect(connect).toBeEnabled();
+  await connect.click();
+  await expect(page.getByText("Connect a wallet first.")).toBeVisible();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   expect(hasWrite(rpc)).toBe(false);
 });

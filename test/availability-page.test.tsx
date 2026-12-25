@@ -75,7 +75,14 @@ it.each(["disconnected", "wrong network"])("prevents submission when %s", async 
   mocks.plans.mockResolvedValue({ plans: [plan()] });
   render(<SubscribePage />);
   const button = await screen.findByRole("button", { name: state === "disconnected" ? "Connect wallet" : "Wrong network" });
-  expect((button as HTMLButtonElement).disabled).toBe(true);
+  if (state === "wrong network") {
+    expect((button as HTMLButtonElement).disabled).toBe(true);
+  } else {
+    // Disconnected: the button is the enabled "Connect wallet" call to action;
+    // submission is prevented by the connect-a-wallet error shown on click
+    // (covered by subscribe-no-wallet.test.tsx), not by disabling the button.
+    expect((button as HTMLButtonElement).disabled).toBe(false);
+  }
 });
 it("rechecks seats before submitting", async () => {
   mocks.plans.mockResolvedValueOnce({ plans: [plan({ max_subscribers: 1, subscriber_count: 0 })] })

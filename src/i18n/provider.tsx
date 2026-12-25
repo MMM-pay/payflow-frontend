@@ -7,7 +7,7 @@ import { presentation } from "./presentation";
 import { createTranslation, translateMessage } from "./translate";
 import { readInitialLocale, urlWithLocale } from "./routing";
 export const LOCALE_STORAGE_KEY = "payflow.locale";
-export const isLocale = (value: unknown): value is localized.Locale => value === "en" || value === "fr" || value === "de" || value === "ar";
+export const isLocale = (value: unknown): value is localized.Locale => value === "en" || value === "fr" || value === "de" || value === "ar" || value === "pt";
 function makeValue(locale: localized.Locale, setLocale: (value: localized.Locale) => void) {
   return {
     ...presentation(locale),

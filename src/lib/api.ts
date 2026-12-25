@@ -702,6 +702,12 @@ export const api = {
     const headers = await merchantAuthHeaders(merchant);
     return del(`/api/merchants/${merchant}/webhooks/${id}`, { headers });
   },
+  /** Cancels every active mandate on a plan (merchant-only). Resolves false on failure. */
+  cancelAllPlanMandates: async (merchant: string, planId: number | string) => {
+    const headers = await merchantAuthHeaders(merchant);
+    const res = await post<{ success?: boolean }>(`/v1/plans/${planId}/mandates/cancel-all`, {}, { headers });
+    return res !== null;
+  },
   testWebhook: async (merchant: string, id: string) => {
     const headers = await merchantAuthHeaders(merchant);
     return post<{ ok: boolean }>(
