@@ -3343,8 +3343,14 @@ export default function MerchantPage() {
           ) : unpaidMandates.length === 0 ? (
             <Empty title={tr("All subscribers are funded")}>{tr("Every active mandate due for charging has sufficient vault balance. Subscribers with insufficient funds will appear here.")}</Empty>
           ) : (
-            <div className="space-y-3">
-              {unpaidMandates.map((unpaid) => {
+            <VirtualList
+              items={unpaidMandates}
+              threshold={100}
+              itemHeight={180}
+              keyExtractor={(unpaid) => unpaid.mandate.id}
+              listAriaLabel="Unpaid subscribers"
+              className="space-y-3"
+              renderItem={(unpaid) => {
                 const m = unpaid.mandate;
                 const meta = metaFor(metas, m.token ?? config.contracts.token);
                 const badge = discountBadge(m);
@@ -3404,8 +3410,8 @@ export default function MerchantPage() {
                     </div>
                   </div>
                 );
-              })}
-            </div>
+              }}
+            />
           )}
         </div>
       </Panel>

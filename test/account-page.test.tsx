@@ -679,6 +679,40 @@ describe("AccountPage pause until", () => {
       );
     });
 
+    it("extends coverage by a chosen number of periods (#291)", async () => {
+      payflowMock.vaultBalance.mockResolvedValue(5_000_000n);
+      payflowMock.deposit.mockResolvedValue("c0ffee");
+      apiMock.mandatesOf.mockResolvedValue({
+        mandates: [
+          mandate({
+            next_charge: 1_700_000_000,
+            period: 2_592_000,
+            amount: "10000000",
+          }),
+        ],
+      });
+
+      render(<AccountPage />);
+      fireEvent.click(await screen.findByRole("button", { name: "Extend coverage" }));
+
+      const panel = document.getElementById("topup-panel-7")!;
+      expect(within(panel).getByText("Extend coverage by whole periods")).toBeTruthy();
+      expect((within(panel).getByLabelText("Periods") as HTMLInputElement).value).toBe("3");
+
+      fireEvent.change(within(panel).getByLabelText("Periods"), { target: { value: "2" } });
+      expect((within(panel).getByLabelText("Amount (XLM)") as HTMLInputElement).value).toBe("2");
+      fireEvent.click(within(panel).getByRole("button", { name: "Deposit" }));
+
+      await waitFor(() =>
+        expect(payflowMock.deposit).toHaveBeenCalledWith(
+          SUBSCRIBER,
+          expect.any(Function),
+          expect.any(String),
+          20_000_000n,
+        ),
+      );
+    });
+
     it("shows a visible error and unlocks the action when the deposit fails", async () => {
       payflowMock.vaultBalance.mockResolvedValue(0n);
       payflowMock.deposit.mockRejectedValue(new Error("host error: insufficient fee"));

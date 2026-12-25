@@ -89,6 +89,7 @@ import { cursorPage, TABLE_PAGE_SIZE } from "@/lib/pagination";
 import { AmountInput } from "@/components/AmountInput";
 import { VaultWithdrawPanel } from "@/components/VaultWithdrawPanel";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { DepositCoverageInput } from "@/components/DepositCoverageInput";
 import { confirmTitle } from "@/lib/confirm-title";
 
 
@@ -296,6 +297,8 @@ function AccountInner() {
   // Keeping them in state lets the standard confirmation dialog replace the
   // unstyled `window.confirm` that used to guard this irreversible batch.
   const [cancelAllTargets, setCancelAllTargets] = useState<ApiMandate[] | null>(null);
+  // The mandate whose guided top-up form is open, and its period input.
+  const [topUpFor, setTopUpFor] = useState<number | null>(null);
   // The mandate whose date picker is open, and the date typed into it.
   const [pauseFor, setPauseFor] = useState<number | null>(null);
   const [pauseDate, setPauseDate] = useState("");
@@ -384,6 +387,7 @@ function AccountInner() {
       setError(null);
       setDone(null);
       setExporting(false);
+      setTopUpFor(null);
     });
   }, [viewAddress, source]);
 
@@ -1706,6 +1710,20 @@ function AccountInner() {
                             {tr("Top up")} <Money amount={shortfall} meta={meta} />
                           </LoadingButton>
                         )}
+                        {sameToken && (
+                          <button
+                            type="button"
+                            className="btn-ghost"
+                            disabled={busy !== null || networkMismatch}
+                            aria-expanded={topUpFor === m.id}
+                            aria-controls={`topup-panel-${m.id}`}
+                            onClick={() =>
+                              setTopUpFor((open) => (open === m.id ? null : m.id))
+                            }
+                          >
+                            {tr("Extend coverage")}
+                          </button>
+                        )}
                         {/* Offered only against a contract that carries
                             pause_until; see `pauseSupported`. */}
                         {pauseSupported &&
@@ -1802,6 +1820,36 @@ function AccountInner() {
                             </p>
                           </ConfirmDialog>
                         )}
+                      </div>
+                    )}
+
+                    {topUpFor === m.id && !terminal && !isReadOnly && sameToken && (
+                      <div
+                        id={`topup-panel-${m.id}`}
+                        className="mt-3 rounded-lg border border-edge bg-surface/40 p-3"
+                      >
+                        <p className="mb-2 text-sm font-medium">
+                          {tr("Extend coverage by whole periods")}
+                        </p>
+                        <DepositCoverageInput
+                          planAmount={nextChargeAmount(m) ?? BigInt(m.amount)}
+                          decimals={meta.decimals}
+                          symbol={meta.symbol}
+                          busy={busy === `deposit-periods-${m.id}`}
+                          disabled={busy !== null || networkMismatch}
+                          onDeposit={(depositAmount) =>
+                            void run(`deposit-periods-${m.id}`, () =>
+                              payflow.deposit(
+                                address!,
+                                signXdr,
+                                config.contracts.token,
+                                depositAmount,
+                              ),
+                            ).then((ok) => {
+                              if (ok) setTopUpFor(null);
+                            })
+                          }
+                        />
                       </div>
                     )}
 
