@@ -67,6 +67,19 @@ vi.mock("@/lib/chain", async original => {
 });
 function App({ children }: { children: React.ReactNode }) { return <I18nProvider><LanguagePicker />{children}</I18nProvider>; }
 beforeEach(() => {
+  // jsdom now implements matchMedia (matches:false), so the home stat
+  // counters would animate from 0 rather than show the final number at once.
+  // Report reduced motion so AnimatedStat renders the final value directly.
+  Object.defineProperty(window, "matchMedia", {
+    configurable: true,
+    writable: true,
+    value: vi.fn((query: string) => ({
+      matches: query === "(prefers-reduced-motion: reduce)",
+      media: query,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    })),
+  });
   localStorage.clear();
   localStorage.setItem(LOCALE_STORAGE_KEY, "fr");
   state.address = null;

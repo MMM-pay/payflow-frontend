@@ -1,3 +1,41 @@
+// `/base` is the SDK without the RPC client or transaction builder: StrKey is
+// a self-contained checksum helper, so importing it must not cost a bundle.
+import { StrKey } from "@stellar/stellar-sdk/base";
+
+/**
+ * A Stellar address in the two forms a user can type: a plain `G…` account or
+ * a muxed `M…` address (SEP-23) used by exchanges and custodians.
+ *
+ * A muxed address is a `G…` account plus a 64-bit id. Contracts only accept
+ * the base account, so `account` is always the `G…` form and `id` keeps the
+ * muxed id for display. Validation uses the SDK's StrKey checksum helpers,
+ * not a length or prefix check, so a mistyped character is caught.
+ */
+export type ParsedStellarAddress =
+  | { kind: "account"; input: string; account: string; id: null }
+  | { kind: "muxed"; input: string; account: string; id: string };
+
+export function parseStellarAddress(input: string): ParsedStellarAddress | null {
+  const trimmed = input.trim();
+  if (StrKey.isValidEd25519PublicKey(trimmed)) {
+    return { kind: "account", input: trimmed, account: trimmed, id: null };
+  }
+  if (StrKey.isValidMed25519PublicKey(trimmed)) {
+    const raw = StrKey.decodeMed25519PublicKey(trimmed);
+    // 32-byte ed25519 key followed by an 8-byte big-endian muxed id.
+    const account = StrKey.encodeEd25519PublicKey(raw.subarray(0, 32));
+    let id = 0n;
+    for (const byte of raw.subarray(32, 40)) id = (id << 8n) | BigInt(byte);
+    return { kind: "muxed", input: trimmed, account, id: id.toString() };
+  }
+  return null;
+}
+
+/** The base `G…` account for a `G…` or `M…` address, or null when invalid. */
+export function baseAccountAddress(input: string): string | null {
+  return parseStellarAddress(input)?.account ?? null;
+}
+
 /** XLM and most SEP-41 tokens use 7 decimal places. */
 export const DECIMALS = 7;
 

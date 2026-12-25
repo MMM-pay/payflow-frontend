@@ -31,6 +31,20 @@ vi.mock("@/lib/token", () => ({
 describe("Home page protocol stats (#14)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    // jsdom now implements matchMedia (returning matches:false), so the stat
+    // counters would animate from 0 instead of showing the final value at
+    // once. Report reduced motion so AnimatedStat renders the final number
+    // synchronously, matching how these assertions read it.
+    Object.defineProperty(window, "matchMedia", {
+      configurable: true,
+      writable: true,
+      value: vi.fn((query: string) => ({
+        matches: query === "(prefers-reduced-motion: reduce)",
+        media: query,
+        addEventListener: () => {},
+        removeEventListener: () => {},
+      })),
+    });
     apiMock.recentCharges.mockResolvedValue({ charges: [] });
     tokenMock.loadTokenMeta.mockResolvedValue({ symbol: "USDC", decimals: 6 });
   });
@@ -51,12 +65,12 @@ describe("Home page protocol stats (#14)", () => {
     render(<HomePage />);
 
     await waitFor(() => {
-      expect(screen.getByText("12")).toBeTruthy();
+      expect(screen.getByText((content, element) => element?.textContent?.trim() === "12")).toBeTruthy();
     });
 
-    expect(screen.getByText("45")).toBeTruthy();
-    expect(screen.getByText("38")).toBeTruthy();
-    expect(screen.getByText("150")).toBeTruthy();
+    expect(screen.getByText((content, element) => element?.textContent?.trim() === "45")).toBeTruthy();
+    expect(screen.getByText((content, element) => element?.textContent?.trim() === "38")).toBeTruthy();
+    expect(screen.getByText((content, element) => element?.textContent?.trim() === "150")).toBeTruthy();
 
     // Crucial acceptance criterion: No extra RPC calls when the API is available
     expect(chainMock.chainProtocolStats).not.toHaveBeenCalled();
@@ -70,7 +84,7 @@ describe("Home page protocol stats (#14)", () => {
     render(<HomePage />);
 
     await waitFor(() => {
-      expect(screen.getByText("8")).toBeTruthy();
+      expect(screen.getByText((content, element) => element?.textContent?.trim() === "8")).toBeTruthy();
     });
 
     expect(chainMock.chainProtocolStats).toHaveBeenCalled();

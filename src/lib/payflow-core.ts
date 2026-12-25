@@ -365,11 +365,15 @@ export function mandateRefundableAmount(mandate: unknown): bigint | null {
   return null;
 }
 
-/** A Stellar account a sponsor can pay into: a valid ed25519 public key. */
+/**
+ * A Stellar account a sponsor can pay into: a valid ed25519 public key or a
+ * muxed `M…` address (SEP-23), validated with the SDK's StrKey helpers.
+ * Callers pass the base `G…` account to contracts.
+ */
 export function validateRecipient(recipient: string): string | null {
   const trimmed = recipient.trim();
   if (!trimmed) return "Enter a Stellar address.";
-  return StrKey.isValidEd25519PublicKey(trimmed)
+  return StrKey.isValidEd25519PublicKey(trimmed) || StrKey.isValidMed25519PublicKey(trimmed)
     ? null
     : "That is not a valid Stellar account address.";
 }
