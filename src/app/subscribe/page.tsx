@@ -199,6 +199,8 @@ function SubscribeInner() {
   const periodParam = (searchParams?.get("period") as PlanPeriodOption) || "all";
   const queryParam = searchParams?.get("q") ?? "";
   const tokenParam = searchParams?.get("token") ?? "all";
+  // ?ref=<address> applies a referral to the subscription if the plan supports it.
+  const referralParam = searchParams?.get("ref") ?? null;
 
   const [sort, setSort] = useState<PlanSortOption>(sortParam);
   const [period, setPeriod] = useState<PlanPeriodOption>(periodParam);
@@ -534,6 +536,7 @@ function SubscribeInner() {
         },
         plan.id,
         limit,
+        referralParam ?? undefined,
       );
       setDoneTrial(
         trialSeconds(plan) > 0
@@ -984,7 +987,7 @@ function SubscribeInner() {
                               loading={busy === plan.id}
                               loadingText={tr("Confirming…")}
                               disabled={
-                                busy !== null || !address || networkMismatch || availability.reason !== null
+                                busy !== null || networkMismatch || availability.reason !== null
                               }
                               aria-describedby={availability.reason ? `availability-${plan.id}` : undefined}
                               onClick={(e) => {
@@ -1096,6 +1099,12 @@ function SubscribeInner() {
                   ? tr("This cap ends the mandate automatically: its only charge is due {0} ({1}). Once that charge settles, no further charges are taken and the mandate completes — there is nothing left to cancel.", { "0": formatDate(confirmation.lastChargeAt), "1": formatWhen(confirmation.lastChargeAt) })
                   : tr("This cap ends the mandate automatically: the final charge is number {0} of the {1} authorised in total, due {2} ({3}). After it settles, no further charges are taken and the mandate completes. Cancel from your account page before then to stop it sooner.", { "0": confirmation.limit, "1": formatAmount(confirmation.totalCommitment, pendingMeta), "2": formatDate(confirmation.lastChargeAt), "3": formatWhen(confirmation.lastChargeAt) })}
               </p>
+            )}
+            {referralParam && (
+              <div className="mt-2 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+                <dt className="text-muted">{tr("Referred by")}</dt>
+                <dd className="mono truncate text-sm">{referralParam}</dd>
+              </div>
             )}
             {confirmation.fee === null && !feeLoading && (
               <p className="mt-3 text-xs text-muted">
