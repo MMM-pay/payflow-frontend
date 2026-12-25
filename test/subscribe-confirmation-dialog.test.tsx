@@ -177,6 +177,7 @@ describe("subscribe confirmation: gating the signature", () => {
       expect.any(Function),
       1,
       3,
+      undefined,
     );
     expect(screen.queryByRole("dialog")).toBeNull();
   });

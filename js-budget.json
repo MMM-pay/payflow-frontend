@@ -1,16 +1,16 @@
 {
-  "//": "First-load JS budgets in kB (gzip), enforced by scripts/check-js-budget.mjs over out/**/index.html. Raised 2026-12-24 to restore ~5-10% headroom over the current measured first-load sizes and to leave room for the in-flight feature PRs to stack as they merge: / 300.1, /account 322.8, /m 288.0, /mandates 290.0, /merchant 331.6, /plans/* 301.3, /receipt 291.2, /status 283.4, /subscribe 298.8, not-found 291.8.",
-  "default": 300,
+  "//": "First-load JS budgets in kB (gzip), enforced by scripts/check-js-budget.mjs over out/**/index.html. Raised 2026-12-25 to cover the pt-BR locale catalogue (src/i18n/pt.json), which the i18n layer bundles eagerly alongside en/fr/de/ar, adding ~26 kB to every route's first-load JS; headroom is ~8-12 kB over the current measured sizes: / 337.0, /account 361.4, /m 336.1, /mandates 339.4, /merchant 368.6, /plans/* 338.5, /receipt 338.2, /statement 332.4, /status 331.4, /subscribe 348.6, not-found 328.5.",
+  "default": 338,
   "routes": {
-    "/": 310,
-    "/account": 335,
-    "/m": 310,
-    "/mandates": 315,
-    "/merchant": 345,
-    "/plans": 310,
-    "/receipt": 315,
-    "/statement": 310,
-    "/status": 305,
-    "/subscribe": 325
+    "/": 346,
+    "/account": 372,
+    "/m": 346,
+    "/mandates": 350,
+    "/merchant": 380,
+    "/plans": 348,
+    "/receipt": 348,
+    "/statement": 342,
+    "/status": 342,
+    "/subscribe": 358
   }
 }
