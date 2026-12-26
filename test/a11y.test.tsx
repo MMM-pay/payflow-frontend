@@ -202,7 +202,10 @@ vi.mock("@/lib/token", () => ({
   useTokenMetas: () => new Map(),
   clearTokenMetaCache: () => {},
 }));
-vi.mock("@/lib/toml", () => ({ useOrgName: () => "Acme Payments" }));
+vi.mock("@/lib/toml", () => ({
+  useOrgName: () => "Acme Payments",
+  useOrgMeta: () => ({ name: "Acme Payments", url: null, urlText: null }),
+}));
 vi.mock("@/lib/price", () => ({
   useXlmUsdPrice: () => ({ priceData: null }),
   formatUsdEstimate: vi.fn(),

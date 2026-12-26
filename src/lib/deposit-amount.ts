@@ -1,4 +1,4 @@
-import { checkAmount, fromStroops, parseAmount } from "./format";
+import { checkAmount, feeSplit, fromStroops, parseAmount } from "./format";
 
 /**
  * Deposit coverage in the units a subscriber thinks in.
@@ -14,6 +14,12 @@ export type DepositMode = "periods" | "amount";
 
 /** How many periods the guided flow suggests funding. */
 export const DEFAULT_DEPOSIT_PERIODS = 3;
+
+/** A 30-day month, matching the monthly period preset. */
+export const DEFAULT_DEPOSIT_PERIOD_SECONDS = 2_592_000;
+
+/** Warn when a deposit covers fewer than this many full periods. */
+export const DEFAULT_MIN_DEPOSIT_PERIODS = 1;
 
 export const PERIODS_ERROR = "Enter a whole number of periods.";
 
@@ -109,4 +115,102 @@ export function periodsToAmountText(
 ): string {
   const amount = amountForPeriods(periods, planAmount);
   return amount === null ? "" : fromStroops(amount, decimals, decimals);
+}
+
+type DepositDurationUnit =
+  | "year"
+  | "month"
+  | "week"
+  | "day"
+  | "hour"
+  | "minute"
+  | "second";
+
+export interface DepositDuration {
+  count: number;
+  unit: DepositDurationUnit;
+}
+
+const DURATION_UNITS: ReadonlyArray<{ unit: DepositDurationUnit; seconds: number }> = [
+  { unit: "year", seconds: 31_536_000 },
+  { unit: "month", seconds: 2_592_000 },
+  { unit: "week", seconds: 604_800 },
+  { unit: "day", seconds: 86_400 },
+  { unit: "hour", seconds: 3_600 },
+  { unit: "minute", seconds: 60 },
+  { unit: "second", seconds: 1 },
+];
+
+/**
+ * Express a covered number of periods in plain time, e.g. 4 monthly periods
+ * as `{ count: 4, unit: "month" }`.
+ *
+ * The largest whole unit the coverage reaches is chosen and rounded, so four
+ * monthly periods is "about 4 months", 90 days is "about 3 months" and 90
+ * seconds is "about 2 minutes" rather than "about 90 seconds".
+ */
+export function depositDuration(
+  periods: number | null,
+  periodSeconds: number = DEFAULT_DEPOSIT_PERIOD_SECONDS,
+): DepositDuration | null {
+  if (periods === null || !Number.isFinite(periods) || periods <= 0) return null;
+  if (!Number.isFinite(periodSeconds) || periodSeconds <= 0) return null;
+  const total = periods * periodSeconds;
+  if (!Number.isFinite(total) || total <= 0) return null;
+
+  for (const entry of DURATION_UNITS) {
+    if (total >= entry.seconds) {
+      return { count: Math.max(1, Math.round(total / entry.seconds)), unit: entry.unit };
+    }
+  }
+  return { count: 1, unit: "second" };
+}
+
+/** English phrase for a duration, or null when there is no coverage yet. */
+function formatDepositDuration(duration: DepositDuration | null): string | null {
+  if (duration === null) return null;
+  const unit = duration.count === 1 ? duration.unit : `${duration.unit}s`;
+  return `about ${duration.count} ${unit}`;
+}
+
+/** Convenience form of `depositDuration` that returns "about 4 months". */
+export function coverageDurationText(
+  periods: number | null,
+  periodSeconds: number = DEFAULT_DEPOSIT_PERIOD_SECONDS,
+): string | null {
+  return formatDepositDuration(depositDuration(periods, periodSeconds));
+}
+
+export interface DepositWarning {
+  /** How much more the subscriber must add to cover the minimum. */
+  shortfall: bigint;
+  /** How many full periods the minimum asks for. */
+  requiredPeriods: number;
+}
+
+/**
+ * A gentle warning when a deposit will not cover the minimum number of full
+ * periods plus the protocol fee on each period.
+ *
+ * A deposit below the minimum is still valid and can be submitted; this only
+ * tells the subscriber what it will not cover. When the fee rate is unknown,
+ * only the plan price is checked rather than guessing a fee.
+ */
+export function depositMinimumWarning(
+  amount: bigint | null,
+  planAmount: string | bigint,
+  feeBps: number | null | undefined = null,
+  minPeriods: number = DEFAULT_MIN_DEPOSIT_PERIODS,
+): DepositWarning | null {
+  const price = planPrice(planAmount);
+  if (amount === null || amount <= 0n || price === 0n) return null;
+  if (!Number.isFinite(minPeriods) || minPeriods <= 0) return null;
+  const periods = Math.max(1, Math.trunc(minPeriods));
+  const feePerPeriod =
+    feeBps !== null && feeBps !== undefined && Number.isFinite(feeBps)
+      ? feeSplit(price, feeBps).fee
+      : 0n;
+  const required = (price + feePerPeriod) * BigInt(periods);
+  if (amount >= required) return null;
+  return { shortfall: required - amount, requiredPeriods: periods };
 }

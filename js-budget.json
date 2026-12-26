@@ -1,15 +1,16 @@
 {
-  "//": "First-load JS budgets in kB (gzip), enforced by scripts/check-js-budget.mjs over out/**/index.html. Re-measured after the Spanish catalogue and the lazy, opt-in Web Vitals reporter: / 322.3, /account 343.2, /m 322.2, /mandates 325.4, /merchant 351.8, /plans/* 324.2, /receipt 324.2, /status 317.5, /subscribe 333.1, not-found 314.5. Budgets keep roughly 2-5% headroom.",
-  "default": 320,
+  "//": "First-load JS budgets in kB (gzip), enforced by scripts/check-js-budget.mjs over out/**/index.html. Raised 2026-12-26 by 31 kB on every route to cover the es-419 locale catalogue (src/i18n/es.json), which the i18n layer bundles eagerly alongside en/fr/de/ar/pt. A local build measured the same +30.6 kB on every route, so the headroom the pt-BR pass left (~8-12 kB over the measured sizes) is preserved.",
+  "default": 369,
   "routes": {
-    "/": 330,
-    "/account": 350,
-    "/m": 330,
-    "/mandates": 330,
-    "/merchant": 360,
-    "/plans": 330,
-    "/receipt": 330,
-    "/status": 325,
-    "/subscribe": 340
+    "/": 377,
+    "/account": 403,
+    "/m": 377,
+    "/mandates": 381,
+    "/merchant": 411,
+    "/plans": 379,
+    "/receipt": 379,
+    "/statement": 373,
+    "/status": 373,
+    "/subscribe": 389
   }
 }

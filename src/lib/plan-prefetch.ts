@@ -19,7 +19,7 @@ export interface PlanDetail {
   charges: PlanCharge[];
 }
 
-export const PLAN_DETAIL_TTL_MS = 30_000;
+const PLAN_DETAIL_TTL_MS = 30_000;
 
 interface CacheEntry {
   detail: PlanDetail;

@@ -3,6 +3,7 @@ import en from "./en.json";
 import es from "./es.json";
 import fr from "./fr.json";
 import ar from "./ar.json";
+import pt from "./pt.json";
 import { formatNumber, type Locale } from "./format";
 export type Translation = (key: string, values?: Record<string, unknown>) => string;
 const english = en as Record<string, string>;
@@ -12,6 +13,7 @@ const catalogs: Record<Locale, Record<string, string>> = {
   de: de as Record<string, string>,
   es: es as Record<string, string>,
   ar: ar as Record<string, string>,
+  pt: pt as Record<string, string>,
 };
 /** English is the fallback while a catalogue is still being translated. */
 function catalogFor(locale: Locale): Record<string, string> {

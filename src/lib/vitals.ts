@@ -13,7 +13,7 @@ import { rateVital, telemetryEndpoint, type VitalName } from "./telemetry";
  * Keeping the decision logic here as pure functions makes the default
  * "nothing sent" guarantee testable without rendering React or loading Next.
  */
-export const TRACKED_VITALS: readonly VitalName[] = ["LCP", "CLS", "INP", "FCP", "TTFB"];
+const TRACKED_VITALS: readonly VitalName[] = ["LCP", "CLS", "INP", "FCP", "TTFB"];
 
 export interface ReportedVital {
   name: string;

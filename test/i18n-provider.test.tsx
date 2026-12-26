@@ -21,7 +21,7 @@ function Form() {
     <output data-testid="locale">{locale}</output></>;
 }
 const app = () => <I18nProvider><Form /></I18nProvider>;
-beforeEach(() => { localStorage.clear(); document.documentElement.lang = "en"; });
+beforeEach(() => { localStorage.clear(); document.documentElement.lang = "en"; window.history.replaceState(null, "", "/"); });
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 describe("persistent locale without remounting wallet or form state", () => {
