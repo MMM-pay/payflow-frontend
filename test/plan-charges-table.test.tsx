@@ -112,7 +112,7 @@ describe("PlanPageClient recent charges table", () => {
     const table = screen.getByRole("table", { name: "Recent charges" });
     const headers = Array.from(table.querySelectorAll("thead th"));
     expect(headers.map((header) => header.textContent)).toEqual([
-      "Mandate", "Subscriber", "Amount", "Fee", "Net", "Tx hash",
+      "Mandate", "Subscriber", "Amount", "Fee", "Net", "Tx hash", "Receipt",
     ]);
     expect(headers.every((header) => header.getAttribute("scope") === "col")).toBe(true);
     const region = screen.getByRole("region", { name: "Charge history table" });

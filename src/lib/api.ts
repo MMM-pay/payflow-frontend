@@ -288,6 +288,20 @@ export interface ApiPlanStats {
   cancellations: number;
 }
 
+export interface ApiPlanAuditEntry {
+  event_id: string;
+  timestamp: number;
+  actor: string;
+  plan_id: number;
+  change_type: string;
+  old_value: string | null;
+  new_value: string | null;
+}
+
+export interface ApiPlanAuditLog {
+  entries: ApiPlanAuditEntry[];
+}
+
 export interface MerchantSummary {
   merchant: string;
   activeMandates: number;
@@ -661,6 +675,10 @@ export const api = {
     );
     return body?.webhooks ?? null;
   },
+  planAuditLog: (merchant: string, planId?: number) =>
+    get<ApiPlanAuditLog>(
+      `/api/merchants/${merchant}/audit-log${planId !== undefined ? `?plan_id=${planId}` : ""}`,
+    ),
   /** Redeliver a webhook, proposed by payflow-backend#504. */
   redeliverWebhook: async (merchant: string, webhookId: string, deliveryId: string) => {
     const headers = await merchantAuthHeaders(merchant);
