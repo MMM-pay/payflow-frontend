@@ -15,7 +15,8 @@ import { payflow } from "@/lib/lazy-payflow";
 import { useWallet } from "@/lib/wallet";
 
 import { metaFor, useTokenMetas } from "@/lib/token";
-import { checkChargeLimit } from "@/lib/subscribe-confirmation";
+import { checkChargeLimit, subscribeReadiness } from "@/lib/subscribe-confirmation";
+import { SIGNATURE_CANCELLED_MESSAGE } from "@/lib/signature-error";
 import {
   AddressLink,
   Empty,
@@ -26,6 +27,7 @@ import {
   TxLink,
 } from "@/components/ui";
 import { Money } from "@/components/Money";
+import { SignatureRejectedNotice } from "@/components/SignatureRejectedNotice";
 import { PayoutAddress } from "@/components/PayoutAddress";
 import { routes } from "@/lib/routes";
 
@@ -85,6 +87,7 @@ function MerchantCatalogue() {
   const [busy, setBusy] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
+  const [retry, setRetry] = useState<{ plan: ApiPlan; limit: number } | null>(null);
 
   // The visitor's wallet is only the simulation source; the catalogue itself
   // belongs to the address in the link and must not change with the wallet.
@@ -123,7 +126,7 @@ function MerchantCatalogue() {
     void load();
   }, [load]);
 
-  async function subscribe(plan: ApiPlan) {
+  async function subscribe(plan: ApiPlan, limitOverride?: number) {
     if (!address) {
       setError(tr("Connect a wallet first."));
       return;
@@ -133,16 +136,19 @@ function MerchantCatalogue() {
       return;
     }
     const cap = checkChargeLimit(maxCharges[plan.id]);
-    if (!cap.ok) {
+    const limit = limitOverride ?? (cap.ok ? cap.limit : null);
+    if (limit === null) {
       document.getElementById(`limit-${plan.id}`)?.focus();
       return;
     }
+    setRetry({ plan, limit });
     setBusy(plan.id);
     setError(null);
     setDone(null);
     try {
-      const hash = await payflow.subscribe(address, signXdr, plan.id, cap.limit);
+      const hash = await payflow.subscribe(address, signXdr, plan.id, limit);
       setDone(hash);
+      setRetry(null);
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -174,7 +180,16 @@ function MerchantCatalogue() {
       {direct && (
         <Notice tone="info">{tr("Reading plans directly from the contract — the indexer is not reachable, so this list may be capped at the merchant's newest plans.")}</Notice>
       )}
-      {error && <Notice tone="error" role="alert">{translateMessage(error)}</Notice>}
+      {error === SIGNATURE_CANCELLED_MESSAGE && retry ? (
+        <SignatureRejectedNotice
+          onRetry={() => {
+            setError(null);
+            void subscribe(retry.plan, retry.limit);
+          }}
+        />
+      ) : error ? (
+        <Notice tone="error" role="alert">{translateMessage(error)}</Notice>
+      ) : null}
       {done && (
         <Notice tone="ok" role="status">{tr("Subscribed. Transaction")}{" "}<TxLink hash={done} />
         </Notice>
@@ -188,7 +203,18 @@ function MerchantCatalogue() {
         <div className="grid gap-4 sm:grid-cols-2">
           {active.map((plan) => {
             const meta = metaFor(metas, plan.token);
-            const cap = checkChargeLimit(maxCharges[plan.id]);
+            const readiness = subscribeReadiness({
+              address,
+              networkMismatch,
+              planReason: null,
+              maxCharges: maxCharges[plan.id],
+            });
+            const cap = readiness.chargeLimit;
+            const reasonIds = [
+              readiness.walletReason ? `subscribe-wallet-${plan.id}` : null,
+              readiness.networkReason ? `subscribe-network-${plan.id}` : null,
+              !cap.ok ? `limit-error-${plan.id}` : null,
+            ].filter((id): id is string => id !== null);
             return (
               <Panel
                 key={plan.id}
@@ -236,10 +262,22 @@ function MerchantCatalogue() {
                     )}
                   </div>
 
+                  {readiness.walletReason && (
+                    <p id={`subscribe-wallet-${plan.id}`} className="text-xs text-muted">
+                      {tr(readiness.walletReason)}
+                    </p>
+                  )}
+                  {readiness.networkReason && (
+                    <p id={`subscribe-network-${plan.id}`} className="text-xs text-muted">
+                      {tr(readiness.networkReason)}
+                    </p>
+                  )}
+
                   <button
                     type="button"
                     className="btn-primary w-full"
-                    disabled={busy === plan.id || !address || networkMismatch}
+                    disabled={busy === plan.id || !readiness.ready}
+                    aria-describedby={reasonIds.length > 0 ? reasonIds.join(" ") : undefined}
                     onClick={() => void subscribe(plan)}
                   >
                     {busy === plan.id

@@ -11,7 +11,9 @@ import { useWallet } from "@/lib/wallet";
 import type { TokenMeta } from "@/lib/format";
 import { metaFor } from "@/lib/token";
 import { planAvailability } from "@/lib/availability";
-import { checkChargeLimit } from "@/lib/subscribe-confirmation";
+import { checkChargeLimit, subscribeReadiness } from "@/lib/subscribe-confirmation";
+import { SIGNATURE_CANCELLED_MESSAGE } from "@/lib/signature-error";
+import { SignatureRejectedNotice } from "@/components/SignatureRejectedNotice";
 import { DepositCoverageInput } from "@/components/DepositCoverageInput";
 import { Notice, TxLink } from "@/components/ui";
 
@@ -33,6 +35,9 @@ export function SubscribeCardFlow({
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // The amount of the attempt the wallet rejected, so Retry can repeat it
+  // without making the subscriber re-enter it.
+  const [rejectedAmount, setRejectedAmount] = useState<bigint | null>(null);
 
   const walletState = useRef({ address, networkMismatch });
   useEffect(() => {
@@ -96,6 +101,19 @@ export function SubscribeCardFlow({
   const availability = planAvailability(plan, now);
   const unavailable = plan.active !== 1 ? "This plan is closed to new subscriptions." : availability.reason;
   const chargeLimitCheck = checkChargeLimit(maxCharges ? String(maxCharges) : undefined);
+  // One place that decides whether the action can run and why not, so the
+  // disabled state and the reasons on screen cannot drift apart.
+  const readiness = subscribeReadiness({
+    address,
+    networkMismatch,
+    planReason: unavailable,
+    maxCharges: maxCharges ? String(maxCharges) : undefined,
+  });
+  const reasonIds = [
+    readiness.walletReason ? `flow-wallet-${plan.id}` : null,
+    readiness.networkReason ? `flow-network-${plan.id}` : null,
+    !chargeLimitCheck.ok ? `max-charges-error-${plan.id}` : null,
+  ].filter((id): id is string => id !== null);
 
   async function handleSubscribeOrReactivate(depositAmount: bigint) {
     if (!address) {
@@ -116,6 +134,7 @@ export function SubscribeCardFlow({
     setBusy(true);
     setError(null);
     setDone(null);
+    setRejectedAmount(depositAmount);
 
     try {
       const res = await api.plans();
@@ -130,6 +149,7 @@ export function SubscribeCardFlow({
       const tx = await payflow.subscribe(address, signXdr, plan.id, Number(depositAmount));
       setDone(tx);
       clearSubscribeDraft(plan.id);
+      setRejectedAmount(null);
       await checkCancelledMandate();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -144,7 +164,18 @@ export function SubscribeCardFlow({
 
   return (
     <div className="space-y-4">
-      {error && <Notice tone="error">{error}</Notice>}
+      {/* A wallet rejection is the subscriber's own choice, not a failure, so
+          it gets a plain notice with a retry rather than an error. */}
+      {error === SIGNATURE_CANCELLED_MESSAGE && rejectedAmount !== null ? (
+        <SignatureRejectedNotice
+          onRetry={() => {
+            setError(null);
+            void handleSubscribeOrReactivate(rejectedAmount);
+          }}
+        />
+      ) : error ? (
+        <Notice tone="error">{error}</Notice>
+      ) : null}
       {done && (
         <Notice tone="ok">
           {cancelledMandate ? tr("Successfully re-subscribed!") : tr("Subscribed successfully!")}{ " " }
@@ -173,16 +204,29 @@ export function SubscribeCardFlow({
         )}
       </div>
 
+      {readiness.walletReason && (
+        <p id={`flow-wallet-${plan.id}`} className="text-xs text-muted">
+          {tr(readiness.walletReason)}
+        </p>
+      )}
+      {readiness.networkReason && (
+        <p id={`flow-network-${plan.id}`} className="text-xs text-muted">
+          {tr(readiness.networkReason)}
+        </p>
+      )}
+
+      <div aria-describedby={reasonIds.length > 0 ? reasonIds.join(" ") : undefined}>
       <DepositCoverageInput
         planAmount={BigInt(plan.amount)}
         decimals={7}
         symbol="XLM"
         busy={busy}
-        disabled={Boolean(unavailable)}
+        disabled={Boolean(unavailable) || !readiness.ready}
         onDeposit={handleSubscribeOrReactivate}
         initialAmount={lastAmount !== null ? lastAmount : undefined}
         ctaLabel={cancelledMandate ? tr("Reactivate") : tr("Subscribe")}
       />
+      </div>
     </div>
   );
 }

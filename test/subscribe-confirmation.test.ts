@@ -4,6 +4,7 @@ import {
   CHARGE_LIMIT_MESSAGE,
   checkChargeLimit,
   confirmationFor,
+  subscribeReadiness,
 } from "@/lib/subscribe-confirmation";
 
 /**
@@ -161,5 +162,32 @@ describe("checkChargeLimit", () => {
       ok: false,
       message: CHARGE_LIMIT_MESSAGE,
     });
+  });
+});
+
+describe("subscribeReadiness", () => {
+  it("is ready only when the wallet, network, plan and charge limit are valid", () => {
+    expect(
+      subscribeReadiness({
+        address: "GSUBSCRIBER",
+        networkMismatch: false,
+        planReason: null,
+        maxCharges: "0",
+      }).ready,
+    ).toBe(true);
+
+    const blocked = subscribeReadiness({
+      address: null,
+      networkMismatch: true,
+      planReason: "This plan is full. No seats are available.",
+      maxCharges: "2.5",
+    });
+    expect(blocked.ready).toBe(false);
+    expect(blocked.reasons).toEqual([
+      "Connect a wallet first.",
+      "Switch your wallet to the correct network first.",
+      "This plan is full. No seats are available.",
+      CHARGE_LIMIT_MESSAGE,
+    ]);
   });
 });

@@ -139,12 +139,13 @@ test("keeps the subscribe button unavailable without a wallet", async ({ page })
   await openSubscribePage(page);
 
   const card = await planCard(page);
-  // Without a wallet the button is the enabled "Connect wallet" call to action
-  // (#540): clicking it surfaces a connect-a-wallet error and never opens the
-  // signing dialog or writes to the network.
+  // Without a wallet the card still offers "Connect wallet" as the next step
+  // (#540), but the submit guard (#271) states the reason up front and keeps
+  // the button disabled instead of letting a click fail. Either way no signing
+  // dialog opens and nothing is written to the network.
   const connect = card.getByRole("button", { name: "Connect wallet" });
-  await expect(connect).toBeEnabled();
-  await connect.click();
+  await expect(connect).toBeVisible();
+  await expect(connect).toBeDisabled();
   await expect(page.getByText("Connect a wallet first.")).toBeVisible();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   expect(hasWrite(rpc)).toBe(false);
@@ -168,11 +169,13 @@ test("rejects a non-integer charge limit before opening the dialog", async ({ pa
 
   const card = await planCard(page);
   await page.locator("#limit-1").fill("1.5");
-  await card.getByRole("button", { name: "Subscribe", exact: true }).click();
 
+  // The submit guard (#271) reports the invalid limit as soon as it is typed
+  // and disables Subscribe, so the dialog can never be reached with it.
   await expect(
     page.getByText("Charge limit must be a whole number, or 0 for open-ended."),
   ).toBeVisible();
+  await expect(card.getByRole("button", { name: "Subscribe", exact: true })).toBeDisabled();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   expect(hasWrite(rpc)).toBe(false);
 });

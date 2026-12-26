@@ -310,8 +310,9 @@ describe("Form controls accessibility (#316)", () => {
     assertLinkedError(input, /Charge limit must be a whole number/);
 
     const subscribe = screen.getByRole("button", { name: "Subscribe" });
+    expect((subscribe as HTMLButtonElement).disabled).toBe(true);
+    expect(subscribe.getAttribute("aria-describedby")).toContain("plan-charge-limit-error");
     fireEvent.click(subscribe);
-    expect(document.activeElement).toBe(input);
     expect(mocks.payflow.subscribe).not.toHaveBeenCalled();
   });
 
@@ -323,8 +324,9 @@ describe("Form controls accessibility (#316)", () => {
     fireEvent.change(input, { target: { value: "1.5" } });
     assertLinkedError(input, /Charge limit must be a whole number/);
 
-    fireEvent.click(screen.getByRole("button", { name: "Subscribe" }));
-    expect(document.activeElement).toBe(input);
+    const subscribe = screen.getByRole("button", { name: "Subscribe" });
+    expect((subscribe as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(subscribe);
     expect(mocks.payflow.subscribe).not.toHaveBeenCalled();
   });
 
@@ -336,9 +338,10 @@ describe("Form controls accessibility (#316)", () => {
     fireEvent.change(limitInput, { target: { value: "3.5" } });
     assertLinkedError(limitInput, /Charge limit must be a whole number/);
 
-    fireEvent.click(screen.getByRole("button", { name: "Subscribe" }));
+    const subscribe = screen.getByRole("button", { name: "Subscribe" });
+    expect((subscribe as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(subscribe);
     expect(screen.queryByRole("dialog")).toBeNull();
-    expect(document.activeElement).toBe(limitInput);
 
     cleanup();
 

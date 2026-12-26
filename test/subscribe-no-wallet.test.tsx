@@ -104,14 +104,13 @@ describe("Subscribe without a connected wallet", () => {
 
     await screen.findByText("Pro Monthly");
 
-    const connectButton = screen.getAllByRole("button", { name: /connect wallet/i })[0]!;
-    fireEvent.click(connectButton);
+    // The submit guard (#271) states the reason up front and keeps the button
+    // disabled, rather than letting the click fail and reporting it after.
+    const connectButton = screen.getAllByRole("button", { name: /connect wallet/i })[0]! as HTMLButtonElement;
+    expect(connectButton.disabled).toBe(true);
+    expect(document.body.textContent).toMatch(/connect a wallet first/i);
 
-    // Error message tells the user to connect a wallet
-    const alert = await screen.findByRole("alert");
-    expect(alert.textContent).toMatch(/connect a wallet first/i);
-
-    // The Connect wallet button is still visible after the error
+    // The Connect wallet button is still the call to action.
     expect(screen.getAllByRole("button", { name: /connect wallet/i }).length).toBeGreaterThan(0);
   });
 
@@ -122,8 +121,6 @@ describe("Subscribe without a connected wallet", () => {
 
     const connectButton = screen.getAllByRole("button", { name: /connect wallet/i })[0]!;
     fireEvent.click(connectButton);
-
-    await screen.findByRole("alert");
 
     // subscribe should never have been called
     expect(payflowMock.subscribe).not.toHaveBeenCalled();
