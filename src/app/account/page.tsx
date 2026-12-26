@@ -99,6 +99,8 @@ import { StaleDataNotice } from "@/components/StaleDataNotice";
 import { Money } from "@/components/Money";
 import { VaultBalanceChart } from "@/components/VaultBalanceChart";
 import { NotificationCentre } from "@/components/NotificationCentre";
+import { MandateOverview } from "@/components/MandateOverview";
+import { QrScanner } from "@/components/QrScanner";
 import {
   evaluateSubscriberNotifications,
   getPushPermission,
@@ -1261,16 +1263,22 @@ function AccountInner() {
             <div className="flex flex-wrap items-end gap-3">
               <div className="max-[359px]:w-full max-[359px]:min-w-0 min-w-[14rem] flex-1">
                 <label className="label" htmlFor="fund-recipient">{tr("Recipient address")}</label>
-                <input
-                  id="fund-recipient"
-                  className="input"
-                  placeholder={tr("G…, M… or name*domain.com")}
-                  value={fundRecipient}
-                  onChange={(e) => setFundRecipient(e.target.value)}
-                  aria-invalid={Boolean(recipientDisplayError)}
-                  aria-describedby={recipientDisplayError ? "fund-recipient-error" : undefined}
-                  disabled={busy !== null}
-                />
+                <div className="flex flex-wrap items-start gap-2">
+                  <input
+                    id="fund-recipient"
+                    className="input min-w-0 flex-1"
+                    placeholder={tr("G…, M… or name*domain.com")}
+                    value={fundRecipient}
+                    onChange={(e) => setFundRecipient(e.target.value)}
+                    aria-invalid={Boolean(recipientDisplayError)}
+                    aria-describedby={recipientDisplayError ? "fund-recipient-error" : undefined}
+                    disabled={busy !== null}
+                  />
+                  <QrScanner
+                    onScan={setFundRecipient}
+                    label={tr("Scan recipient QR code")}
+                  />
+                </div>
                 {fundRecipientState.resolving && (
                   <p role="status" className="mt-1 text-xs text-muted">
                     {tr("Resolving federation address…")}
@@ -1378,6 +1386,16 @@ function AccountInner() {
           <Notice tone="info">{tr("Vault history is not available in contract-only mode. It requires the payflow-backend indexer (set NEXT_PUBLIC_API_URL). Deposits, withdrawals and debits still update your on-chain balance; only the event list is missing.")}</Notice>
         )}
       </Panel>
+
+      <MandateOverview
+        mandates={mandates}
+        balance={balance}
+        vaultToken={config.contracts.token}
+        vaultMeta={vaultMeta}
+        loading={mandates === null && !mandatesUnavailable}
+        error={mandatesUnavailable ? tr("Could not load the subscription overview.") : null}
+        onRetry={() => void load()}
+      />
 
       <Panel
         title={tr("My subscriptions")}
@@ -1932,18 +1950,24 @@ function AccountInner() {
                             <label className="label" htmlFor={`transfer-to-${m.id}`}>
                               New wallet address
                             </label>
-                            <input
-                              id={`transfer-to-${m.id}`}
-                              className="input"
-                              placeholder="G…, M… or name*domain.com"
-                              value={transferTo}
-                              onChange={(e) => setTransferTo(e.target.value)}
-                              aria-invalid={Boolean(transferDisplayError)}
-                              aria-describedby={
-                                transferDisplayError ? `transfer-to-error-${m.id}` : undefined
-                              }
-                              disabled={busy !== null}
-                            />
+                            <div className="flex flex-wrap items-start gap-2">
+                              <input
+                                id={`transfer-to-${m.id}`}
+                                className="input min-w-0 flex-1"
+                                placeholder="G…, M… or name*domain.com"
+                                value={transferTo}
+                                onChange={(e) => setTransferTo(e.target.value)}
+                                aria-invalid={Boolean(transferDisplayError)}
+                                aria-describedby={
+                                  transferDisplayError ? `transfer-to-error-${m.id}` : undefined
+                                }
+                                disabled={busy !== null}
+                              />
+                              <QrScanner
+                                onScan={setTransferTo}
+                                label={tr("Scan transfer address QR code")}
+                              />
+                            </div>
                             {transferRecipientState.resolving && (
                               <p role="status" className="mt-1 text-xs text-muted">
                                 Resolving federation address…

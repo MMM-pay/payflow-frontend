@@ -188,3 +188,28 @@ export function countOpenMandates(
   return 0;
 }
 
+
+/**
+ * The name a duplicated plan starts with: the original plus " (copy)".
+ *
+ * The plan registry stores names as UTF-8 bytes and rejects anything over
+ * `maxBytes`, so the base is trimmed by whole code points until the suffix
+ * fits. A name that is already at the limit is shortened, never rejected.
+ */
+export function duplicatePlanName(name: string, maxBytes = 64): string {
+  const suffix = " (copy)";
+  const encode = new TextEncoder();
+  const bytes = (value: string) => encode.encode(value).length;
+  const suffixBytes = bytes(suffix);
+  const limit = Math.max(0, Math.trunc(maxBytes));
+  if (limit <= suffixBytes) return suffix.slice(0, limit);
+  const base = name.trim() || "Plan";
+  const available = limit - suffixBytes;
+  const chars = Array.from(base);
+  let cut = base;
+  while (chars.length > 0 && bytes(cut) > available) {
+    chars.pop();
+    cut = chars.join("");
+  }
+  return `${cut.trimEnd()}${suffix}`;
+}
