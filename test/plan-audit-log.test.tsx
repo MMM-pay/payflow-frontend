@@ -72,9 +72,12 @@ describe("PlanAuditLogTable", () => {
     const select = screen.getByLabelText("Filter by plan:");
     fireEvent.change(select, { target: { value: "1" } });
 
-    expect(apiMock.planAuditLog).toHaveBeenCalledWith(
-      "GAKOHW5FUKSF3SXQQWLD647RQJPOR5RZOS4ITSMWC5NPC67DEXXYU43H",
-      1
+    // The reload starts in a promise chain, so the call lands a microtask later.
+    await waitFor(() =>
+      expect(apiMock.planAuditLog).toHaveBeenCalledWith(
+        "GAKOHW5FUKSF3SXQQWLD647RQJPOR5RZOS4ITSMWC5NPC67DEXXYU43H",
+        1,
+      ),
     );
   });
 });

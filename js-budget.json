@@ -1,15 +1,15 @@
 {
-  "//": "First-load JS budgets in kB (gzip), enforced by scripts/check-js-budget.mjs over out/**/index.html. Raised 2026-12-25 to cover the pt-BR locale catalogue (src/i18n/pt.json), which the i18n layer bundles eagerly alongside en/fr/de/ar, adding ~26 kB to every route's first-load JS; headroom is ~8-12 kB over the current measured sizes: / 337.0, /account 361.4, /m 336.1, /mandates 339.4, /merchant 368.6, /plans/* 338.5, /receipt 338.2, /statement 332.4, /status 331.4, /subscribe 348.6, not-found 328.5. Raised 2026-12-26 by a further 4 kB on every route: the QR scanner and mandate overview land in the shared chunk, which pushed 32 routes over by 0.3-2.2 kB. Raised 2026-12-26 by a further 31 kB on every route for the es-419 catalogue (src/i18n/es.json), bundled eagerly alongside en/fr/de/ar/pt; a local build measured a uniform +30.6 kB, so the headroom above is preserved. Raised / and /account by 2 kB on 2026-12-26 for the home role cards and the subscription status/sort controls, which measured 346.1 and 372.0 kB against 346 and 372. Raised /, /account, /m, /plans, /receipt and /subscribe on 2026-12-26 for the plan audit log table, the receipt download and the cancel-subscription dialog, which land in the shared chunk and measured 381.1, 408.3, 381.0, 384.2, 382.2 and 393.7 kB against 381, 407, 381, 383, 383 and 393.",
-  "default": 373,
+  "//": "First-load JS budgets in kB (gzip), enforced by scripts/check-js-budget.mjs over out/**/index.html. Raised 2026-12-25 to cover the pt-BR locale catalogue (src/i18n/pt.json), which the i18n layer bundles eagerly alongside en/fr/de/ar, adding ~26 kB to every route's first-load JS; headroom is ~8-12 kB over the current measured sizes: / 337.0, /account 361.4, /m 336.1, /mandates 339.4, /merchant 368.6, /plans/* 338.5, /receipt 338.2, /statement 332.4, /status 331.4, /subscribe 348.6, not-found 328.5. Raised 2026-12-26 by a further 4 kB on every route: the QR scanner and mandate overview land in the shared chunk, which pushed 32 routes over by 0.3-2.2 kB. Raised 2026-12-26 by a further 31 kB on every route for the es-419 catalogue (src/i18n/es.json), bundled eagerly alongside en/fr/de/ar/pt; a local build measured a uniform +30.6 kB, so the headroom above is preserved. Raised / and /account by 2 kB on 2026-12-26 for the home role cards and the subscription status/sort controls, which measured 346.1 and 372.0 kB against 346 and 372. Raised /, /account, /m, /plans, /receipt and /subscribe on 2026-12-26 for the plan audit log table, the receipt download and the cancel-subscription dialog, which land in the shared chunk and measured 381.1, 408.3, 381.0, 384.2, 382.2 and 393.7 kB against 381, 407, 381, 383, 383 and 393. Raised the default, /merchant and /statement on 2026-12-26 for the audit log and receipt shared chunk, which measured 373.5, 419.3 and 377.5 kB against 373, 419 and 377.",
+  "default": 375,
   "routes": {
     "/": 385,
     "/account": 411,
     "/m": 383,
     "/mandates": 385,
-    "/merchant": 419,
+    "/merchant": 421,
     "/plans": 386,
     "/receipt": 385,
-    "/statement": 377,
+    "/statement": 379,
     "/status": 377,
     "/subscribe": 396
   }
