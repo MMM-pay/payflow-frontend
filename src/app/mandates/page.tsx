@@ -19,6 +19,7 @@ import { discountBps, discountedAmount, remainingDiscountCharges } from "@/lib/d
 import {
   AddressLink,
   Badge,
+  Breadcrumbs,
   Empty,
   Notice,
   Panel,
@@ -45,7 +46,6 @@ const PaginationControl = lazy(() =>
 );
 import { cursorPage, TABLE_PAGE_SIZE } from "@/lib/pagination";
 import { Money } from "@/components/Money";
-import { routes } from "@/lib/routes";
 
 function MandateDetailsInner() {
   const { t: tr, formatPeriod, translateMessage, formatNumber } = useI18n();
@@ -182,7 +182,7 @@ function MandateDetailsInner() {
         <Empty
           title={tr("No mandate specified")}
           action={
-            <Link href={routes.account()} className="btn-primary">{tr("Go to my account")}</Link>
+            <Link href="/account" className="btn-primary">{tr("Go to my account")}</Link>
           }
         >{tr("Please provide a mandate ID in the URL, for example:")}{" "}<code>/mandates/?id=1</code>
         </Empty>
@@ -210,7 +210,7 @@ function MandateDetailsInner() {
                   {tr("Retry")}
                 </button>
               )}
-              <Link href={routes.account()} className="btn-primary">{tr("Go to my account")}</Link>
+              <Link href="/account" className="btn-primary">{tr("Go to my account")}</Link>
             </>
           }
         >{error
@@ -242,6 +242,13 @@ function MandateDetailsInner() {
 
   return (
     <div className="space-y-6">
+      <Breadcrumbs
+        items={[
+          { label: "Home", href: "/" },
+          { label: "Account", href: "/account" },
+          { label: `${tr("Mandate #")}${mandate.id}` },
+        ]}
+      />
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <div className="flex flex-wrap items-center gap-3">
@@ -253,7 +260,7 @@ function MandateDetailsInner() {
           <p className="mt-1 text-sm text-muted">
             {plan?.name ? (
               <>{tr("Subscription to")}{" "}
-                <Link href={routes.plan(mandate.plan_id)} className="text-accent hover:underline">
+                <Link href={`/plans/${mandate.plan_id}`} className="text-accent hover:underline">
                   {plan.name}
                 </Link>
               </>
@@ -263,8 +270,8 @@ function MandateDetailsInner() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <Link href={routes.account()} className="btn-ghost text-sm">{tr("My account")}</Link>
-          <Link href={routes.merchant()} className="btn-ghost text-sm">{tr("Merchant dashboard")}</Link>
+          <Link href="/account" className="btn-ghost text-sm">{tr("My account")}</Link>
+          <Link href="/merchant" className="btn-ghost text-sm">{tr("Merchant dashboard")}</Link>
         </div>
       </div>
 
@@ -544,9 +551,9 @@ function MandateDetailsInner() {
               <tbody className="divide-y divide-edge">
                 {visibleCharges.map((c) => (
                   <tr key={c.tx_hash} className="hover:bg-surface/50">
-                    <th scope="row" className="py-3 pe-4 text-start font-normal tabular-nums">
+                    <td className="py-3 pe-4 tabular-nums">
                       #{c.ledger}
-                    </th>
+                    </td>
                     <td className="py-3 px-4 tabular-nums">
                       #{formatNumber(c.charges_made)}
                     </td>

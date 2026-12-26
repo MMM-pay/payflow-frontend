@@ -96,6 +96,7 @@ import { cursorPage, TABLE_PAGE_SIZE } from "@/lib/pagination";
 import { AmountInput } from "@/components/AmountInput";
 import { VaultWithdrawPanel } from "@/components/VaultWithdrawPanel";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
+import dynamic from "next/dynamic";
 import { DepositCoverageInput } from "@/components/DepositCoverageInput";
 import { confirmTitle } from "@/lib/confirm-title";
 
@@ -127,6 +128,18 @@ import {
   TxLink,
 } from "@/components/ui";
 import { routes } from "@/lib/routes";
+
+// Rarely shown, so keep it out of the first-load bundle too.
+const AccountLowBalanceWarning = dynamic(
+  () => import("@/components/LowBalanceWarning").then((module) => module.AccountLowBalanceWarning),
+  { ssr: false },
+);
+
+// Only opened from the "Change plan" button, so keep it out of the first-load bundle.
+const MandatePlanChangeModal = dynamic(
+  () => import("@/components/MandatePlanChangeModal").then((module) => module.MandatePlanChangeModal),
+  { ssr: false },
+);
 
 const PaginationControl = lazy(() =>
   import("@/components/Pagination").then((module) => ({
@@ -312,6 +325,9 @@ function AccountInner() {
   const [busy, setBusy] = useState<string | null>(null);
   // Cancelling is permanent, so the first click only reveals Keep/Confirm.
   const [confirmCancel, setConfirmCancel] = useState<number | null>(null);
+  // The mandate whose "Change plan" dialog is open. One at a time, like the
+  // cancel confirmation, so a pending write is never ambiguous.
+  const [changePlanFor, setChangePlanFor] = useState<number | null>(null);
   // The mandates a "Cancel all" press would cancel, once they are loaded.
   // Keeping them in state lets the standard confirmation dialog replace the
   // unstyled `window.confirm` that used to guard this irreversible batch.
@@ -1185,6 +1201,14 @@ function AccountInner() {
         </Notice>
       )}
 
+      <AccountLowBalanceWarning
+        vaultBalance={balance}
+        mandates={mandates}
+        vaultToken={config.contracts.token}
+        meta={vaultMeta}
+        onDepositClick={() => document.getElementById("amount")?.focus()}
+      />
+
       <ContractVersionNotice />
       <SyncLagIndicator />
       <StaleDataNotice
@@ -1974,6 +1998,33 @@ function AccountInner() {
                               onClick={() => openPausePicker(m.id)}
                             >{tr("Pause until…")}</button>
                           ))}
+                        <button
+                          type="button"
+                          className="btn-ghost"
+                          disabled={busy !== null || networkMismatch}
+                          aria-label={`Change plan for subscription #${m.id}`}
+                          onClick={() => {
+                            setError(null);
+                            setChangePlanFor(m.id);
+                          }}
+                        >{"Change plan"}</button>
+                        {changePlanFor === m.id && (
+                          <MandatePlanChangeModal
+                            mandate={m}
+                            metas={metas}
+                            busy={busy === `upgrade-${m.id}`}
+                            error={error}
+                            disabled={networkMismatch}
+                            onCancel={() => setChangePlanFor(null)}
+                            onConfirm={(planId) =>
+                              void run(`upgrade-${m.id}`, () =>
+                                payflow.upgrade(address!, signXdr, m.id, planId),
+                              ).then((ok) => {
+                                if (ok) setChangePlanFor(null);
+                              })
+                            }
+                          />
+                        )}
                         <button
                           type="button"
                           className="btn-ghost text-danger"

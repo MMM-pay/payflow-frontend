@@ -392,6 +392,21 @@ export const subscriptionMethods = {
     "subscription",
     (source, mandateId) => [arg.address(source), arg.u64(mandateId)],
   ),
+  /**
+   * `Subscription::upgrade(subscriber, mandate_id, new_plan_id)`: moves an open
+   * mandate onto another plan of the same merchant and token. The contract
+   * collects the prorated difference for the rest of the current cycle and
+   * leaves `next_charge` unchanged (payflow-contract docs/plan-changes.md).
+   */
+  upgrade: writeMethod<[mandateId: number | bigint, newPlanId: number | bigint]>(
+    "upgrade",
+    "subscription",
+    (source, mandateId, newPlanId) => [
+      arg.address(source),
+      arg.u64(mandateId),
+      arg.u64(newPlanId),
+    ],
+  ),
   pause: writeMethod<[mandateId: number | bigint]>(
     "pause",
     "subscription",

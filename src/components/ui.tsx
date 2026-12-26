@@ -12,6 +12,37 @@ import { identiconFor } from "@/lib/identicon";
 import { LABEL_MAX_LENGTH, saveLabel, useAddressLabel } from "@/lib/labels";
 import { useOrgMeta } from "@/lib/toml";
 
+export function Breadcrumbs({ items }: { items: Array<{ label: string; href?: string }> }) {
+  const { t: tr } = useI18n();
+  return (
+    <nav aria-label={"Breadcrumbs"} className="mb-4 text-sm text-muted">
+      <ol className="flex flex-wrap items-center gap-2">
+        {items.map((item, idx) => {
+          const isLast = idx === items.length - 1;
+          return (
+            <li key={idx} className="flex items-center gap-2 min-w-0 max-w-full">
+              {idx > 0 && (
+                <span aria-hidden="true" className="text-edge">
+                  /
+                </span>
+              )}
+              {item.href && !isLast ? (
+                <a href={item.href} className="hover:text-accent hover:underline break-all">
+                  {tr(item.label)}
+                </a>
+              ) : (
+                <span className="font-medium text-fg break-all" aria-current={isLast ? "page" : undefined}>
+                  {tr(item.label)}
+                </span>
+              )}
+            </li>
+          );
+        })}
+      </ol>
+    </nav>
+  );
+}
+
 export function Panel({
   id,
   title,
