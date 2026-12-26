@@ -3,7 +3,7 @@
 import { useI18n } from "@/i18n/provider";
 import { useMerchantData } from "@/hooks/useMerchantData";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { startTransition, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 
 import dynamic from "next/dynamic";
@@ -62,6 +62,7 @@ import { metaFor, useTokenMetas } from "@/lib/token";
 import { supportsTrials, TRIAL_OPTIONS, trialSeconds } from "@/lib/trial";
 import { CUSTOM_PERIOD, DEFAULT_PERIOD, PERIOD_PRESETS, PERIOD_UNITS, checkCustomPeriod, checkPeriodSeconds, type PeriodCheck } from "@/lib/period";
 import { countOpenMandates, filterAndSortPlans, planDisplayName } from "@/lib/plans";
+import { readPlanView, writePlanView, type PlanView } from "@/lib/plan-view";
 import { formatUsdEstimate, formatUsdcEstimate, useXlmUsdPrice } from "@/lib/price";
 import { AmountInput } from "@/components/AmountInput";
 import { CopyButton } from "@/components/CopyButton";
@@ -171,6 +172,15 @@ const PERIOD_OPTIONS = [
 
 /** localStorage key for the dismissed onboarding checklist. */
 const ONBOARDING_DISMISSED_KEY = "payflow:merchant:onboarding-dismissed";
+
+/** Storage, or null when the browser blocks it (private mode, cookies off). */
+function localStorageOrNull(): Storage | null {
+  try {
+    return window.localStorage;
+  } catch {
+    return null;
+  }
+}
 
 /**
  * "subscriber pays X, you receive Y after the Z% fee".
@@ -972,8 +982,9 @@ export default function MerchantPage() {
   const [planQuery, setPlanQuery] = useState("");
   const [planToken, setPlanToken] = useState("all");
   // Deactivated plans live in their own tab instead of being mixed into the
-  // listing merchants use to manage live plans.
-  const [planView, setPlanView] = useState<"active" | "archive">("active");
+  // listing merchants use to manage live plans. The choice is remembered
+  // locally, and the active view (deactivated hidden) is the default.
+  const [planView, setPlanView] = useState<PlanView>("active");
   const [subscribersTab, setSubscribersTab] = useState<"all" | "unpaid">("all");
   // Filters for the subscriber list: a plan id as a string, or "all".
   const [subscriberPlan, setSubscriberPlan] = useState("all");
@@ -1101,6 +1112,19 @@ export default function MerchantPage() {
       setOnboardingDismissed(false);
     }
   }, []);
+
+  // Restore the remembered plan view after mount so the static export and the
+  // hydrated page agree on their first paint.
+  useEffect(() => {
+    startTransition(() => {
+      setPlanView(readPlanView(localStorageOrNull()));
+    });
+  }, []);
+
+  function changePlanView(next: PlanView) {
+    setPlanView(next);
+    writePlanView(localStorageOrNull(), next);
+  }
 
   /**
    * The merchant's on-chain profile, or the empty profile when the deployed
@@ -2560,7 +2584,7 @@ export default function MerchantPage() {
                         ? "bg-accent text-white"
                         : "text-muted hover:text-fg"
                     }`}
-                    onClick={() => setPlanView("active")}
+                    onClick={() => changePlanView("active")}
                   >
                     {tr("Active")}{" "}
                     <span className="tabular-nums">({formatNumber(activePlanCount)})</span>
@@ -2576,12 +2600,19 @@ export default function MerchantPage() {
                         ? "bg-accent text-white"
                         : "text-muted hover:text-fg"
                     }`}
-                    onClick={() => setPlanView("archive")}
+                    onClick={() => changePlanView("archive")}
                   >
                     {tr("Archive")}{" "}
                     <span className="tabular-nums">({formatNumber(archivedPlanCount)})</span>
                   </button>
                 </div>
+                {planView === "active" && archivedPlanCount > 0 && (
+                  <span className="text-xs text-muted" aria-live="polite">
+                    {archivedPlanCount === 1
+                      ? tr("1 deactivated plan hidden")
+                      : tr("{0} deactivated plans hidden", { "0": formatNumber(archivedPlanCount) })}
+                  </span>
+                )}
                 <span className="ml-auto text-xs text-muted" aria-live="polite">{tr("Showing")}{" "}{formatNumber(filteredPlans.length)}{" "}{tr("of")}{" "}{formatNumber(plans.length)}{" "}{tr("plans")}</span>
               </div>
 
@@ -2627,7 +2658,7 @@ export default function MerchantPage() {
                 <Empty
                   title={tr("No active plans")}
                   action={
-                    <button type="button" className="btn-ghost" onClick={() => setPlanView("archive")}>
+                    <button type="button" className="btn-ghost" onClick={() => changePlanView("archive")}>
                       {tr("Open archive")}
                     </button>
                   }

@@ -1368,5 +1368,19 @@
   "Some tokens show an estimate derived from settled charges and mandate fee rates because the indexer's per-plan totals were not available.": "Einige Token zeigen eine Schätzung aus abgerechneten Abbuchungen und Mandatsgebührensätzen, weil die Summen pro Angebot des Indexers nicht verfügbar waren.",
   "Revenue by token table": "Tabelle Umsatz nach Token",
   "Net revenue split by settlement token, including each token's share of the total.": "Nettoumsatz nach Abrechnungstoken, einschließlich des Anteils jedes Tokens am Gesamtumsatz.",
-  "Estimated": "Geschätzt"
+  "Estimated": "Geschätzt",
+  "1 deactivated plan hidden": "1 deaktiviertes Angebot ausgeblendet",
+  "{0} deactivated plans hidden": "{0} deaktivierte Angebote ausgeblendet",
+  "Choose how you want to use Payflow": "Wählen Sie, wie Sie Payflow nutzen möchten",
+  "I want to subscribe": "Ich möchte abonnieren",
+  "Browse plans and pay on your schedule — you approve each subscription once.": "Angebote durchsuchen und nach Ihrem Zeitplan bezahlen — Sie genehmigen jedes Abonnement einmal.",
+  "I want to charge customers": "Ich möchte Kunden abrechnen",
+  "Publish a plan and collect recurring payments straight to your wallet.": "Veröffentlichen Sie ein Angebot und erhalten Sie wiederkehrende Zahlungen direkt in Ihr Wallet.",
+  "Open the merchant dashboard": "Händler-Dashboard öffnen",
+  "Sort by": "Sortieren nach",
+  "Showing {0} of {1} subscriptions": "{0} von {1} Abonnements werden angezeigt",
+  "No subscriptions match these filters": "Keine Abonnements passen zu diesen Filtern",
+  "Show all statuses": "Alle Status anzeigen",
+  "Choose another status or show all subscriptions.": "Wählen Sie einen anderen Status oder zeigen Sie alle Abonnements an.",
+  "{0} subscriptions for {1}": "{0} Abonnements für {1}"
 }

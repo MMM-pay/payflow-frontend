@@ -99,9 +99,27 @@ export default function HomePage() {
         <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">{tr("Recurring payments that Stellar could not do before.")}</h1>
         <p className="max-w-2xl text-muted">{tr("Stellar payments are push-only: the account holding the funds must sign every transfer. That makes one-off payments simple and subscriptions impossible without custody. Payflow adds the missing primitive — a bounded, revocable")}{" "}
           <strong className="text-soft">{tr("mandate")}</strong>{" "}{tr("the subscriber signs once.")}</p>
-        <div className="flex flex-wrap gap-3 pt-1">
-          <Link href={routes.subscribe()} className="btn-primary">{tr("Browse plans")}</Link>
-          <Link href={routes.merchant()} className="btn-ghost">{tr("I'm a merchant")}</Link>
+      </section>
+
+      <section aria-labelledby="home-choose-role" className="space-y-3">
+        <h2 id="home-choose-role" className="text-lg font-semibold">{tr("Choose how you want to use Payflow")}</h2>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Link
+            href={routes.subscribe()}
+            className="panel block space-y-1 transition-colors hover:border-accent focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+          >
+            <h3 className="text-base font-semibold">{tr("I want to subscribe")}</h3>
+            <p className="text-sm text-muted">{tr("Browse plans and pay on your schedule — you approve each subscription once.")}</p>
+            <span className="block text-sm font-medium text-accent">{tr("Browse plans")} →</span>
+          </Link>
+          <Link
+            href={routes.merchant()}
+            className="panel block space-y-1 transition-colors hover:border-accent focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+          >
+            <h3 className="text-base font-semibold">{tr("I want to charge customers")}</h3>
+            <p className="text-sm text-muted">{tr("Publish a plan and collect recurring payments straight to your wallet.")}</p>
+            <span className="block text-sm font-medium text-accent">{tr("Open the merchant dashboard")} →</span>
+          </Link>
         </div>
       </section>
 

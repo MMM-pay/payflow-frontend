@@ -24,7 +24,7 @@ export function PlanAuditLogTable({
   apiConfigured,
   availablePlanIds = [],
 }: PlanAuditLogTableProps) {
-  const { t: tr, formatNumber } = useI18n();
+  const { t: tr } = useI18n();
   const [selectedPlanId, setSelectedPlanId] = useState<string>("all");
   const [state, setState] = useState<PlanAuditLogState>({ status: "loading" });
 
@@ -39,8 +39,11 @@ export function PlanAuditLogTable({
 
     let live = true;
     setState({ status: "loading" });
-    void api
-      .planAuditLog(merchant, numericPlanId)
+    // Start the call inside the chain so a synchronous throw — an older client
+    // without this endpoint, for one — lands in the same catch as a rejection.
+    // This report is one panel on the dashboard and must never take it down.
+    void Promise.resolve()
+      .then(() => api.planAuditLog(merchant, numericPlanId))
       .then((body) => {
         if (!live) return;
         if (body === null) {

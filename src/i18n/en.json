@@ -1368,5 +1368,19 @@
   "Some tokens show an estimate derived from settled charges and mandate fee rates because the indexer's per-plan totals were not available.": "Some tokens show an estimate derived from settled charges and mandate fee rates because the indexer's per-plan totals were not available.",
   "Revenue by token table": "Revenue by token table",
   "Net revenue split by settlement token, including each token's share of the total.": "Net revenue split by settlement token, including each token's share of the total.",
-  "Estimated": "Estimated"
+  "Estimated": "Estimated",
+  "1 deactivated plan hidden": "1 deactivated plan hidden",
+  "{0} deactivated plans hidden": "{0} deactivated plans hidden",
+  "Choose how you want to use Payflow": "Choose how you want to use Payflow",
+  "I want to subscribe": "I want to subscribe",
+  "Browse plans and pay on your schedule — you approve each subscription once.": "Browse plans and pay on your schedule — you approve each subscription once.",
+  "I want to charge customers": "I want to charge customers",
+  "Publish a plan and collect recurring payments straight to your wallet.": "Publish a plan and collect recurring payments straight to your wallet.",
+  "Open the merchant dashboard": "Open the merchant dashboard",
+  "Sort by": "Sort by",
+  "Showing {0} of {1} subscriptions": "Showing {0} of {1} subscriptions",
+  "No subscriptions match these filters": "No subscriptions match these filters",
+  "Show all statuses": "Show all statuses",
+  "Choose another status or show all subscriptions.": "Choose another status or show all subscriptions.",
+  "{0} subscriptions for {1}": "{0} subscriptions for {1}"
 }

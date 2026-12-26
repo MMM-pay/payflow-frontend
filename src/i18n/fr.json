@@ -1368,5 +1368,19 @@
   "Some tokens show an estimate derived from settled charges and mandate fee rates because the indexer's per-plan totals were not available.": "Certains jetons affichent une estimation déduite des prélèvements réglés et des taux de frais des mandats, car les totaux par offre de l’indexeur n’étaient pas disponibles.",
   "Revenue by token table": "Tableau des revenus par jeton",
   "Net revenue split by settlement token, including each token's share of the total.": "Revenus nets par jeton de règlement, avec la part de chaque jeton dans le total.",
-  "Estimated": "Estimé"
+  "Estimated": "Estimé",
+  "1 deactivated plan hidden": "1 offre désactivée masquée",
+  "{0} deactivated plans hidden": "{0} offres désactivées masquées",
+  "Choose how you want to use Payflow": "Choisissez comment utiliser Payflow",
+  "I want to subscribe": "Je veux m’abonner",
+  "Browse plans and pay on your schedule — you approve each subscription once.": "Parcourez les offres et payez selon votre calendrier — vous approuvez chaque abonnement une seule fois.",
+  "I want to charge customers": "Je veux facturer des clients",
+  "Publish a plan and collect recurring payments straight to your wallet.": "Publiez une offre et recevez des paiements récurrents directement dans votre portefeuille.",
+  "Open the merchant dashboard": "Ouvrir l’espace marchand",
+  "Sort by": "Trier par",
+  "Showing {0} of {1} subscriptions": "Affichage de {0} abonnements sur {1}",
+  "No subscriptions match these filters": "Aucun abonnement ne correspond à ces filtres",
+  "Show all statuses": "Afficher tous les statuts",
+  "Choose another status or show all subscriptions.": "Choisissez un autre statut ou affichez tous les abonnements.",
+  "{0} subscriptions for {1}": "{0} abonnements pour {1}"
 }

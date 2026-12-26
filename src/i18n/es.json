@@ -1367,5 +1367,19 @@
   "Change type": "Tipo de cambio",
   "Old value": "Valor anterior",
   "New value": "Valor nuevo",
-  "Plan audit log entries": "Entradas del registro de auditoría de planes"
+  "Plan audit log entries": "Entradas del registro de auditoría de planes",
+  "1 deactivated plan hidden": "1 plan desactivado oculto",
+  "{0} deactivated plans hidden": "{0} planes desactivados ocultos",
+  "Choose how you want to use Payflow": "Elige cómo quieres usar Payflow",
+  "I want to subscribe": "Quiero suscribirme",
+  "I want to charge customers": "Quiero cobrar a clientes",
+  "Open the merchant dashboard": "Abrir el panel del comerciante",
+  "Sort by": "Ordenar por",
+  "Showing {0} of {1} subscriptions": "Mostrando {0} de {1} suscripciones",
+  "No subscriptions match these filters": "Ninguna suscripción coincide con estos filtros",
+  "Show all statuses": "Mostrar todos los estados",
+  "Choose another status or show all subscriptions.": "Elige otro estado o muestra todas las suscripciones.",
+  "{0} subscriptions for {1}": "{0} suscripciones para {1}",
+  "Browse plans and pay on your schedule — you approve each subscription once.": "Explora los planes y paga según tu calendario: apruebas cada suscripción una sola vez.",
+  "Publish a plan and collect recurring payments straight to your wallet.": "Publica un plan y recibe pagos recurrentes directamente en tu billetera."
 }

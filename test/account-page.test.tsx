@@ -62,6 +62,12 @@ const chainMock = vi.hoisted(() => ({
   chainMandatesOf: vi.fn(),
 }));
 
+const navigation = vi.hoisted(() => ({
+  searchParams: new URLSearchParams(),
+}));
+
+vi.mock("next/navigation", () => ({ useSearchParams: () => navigation.searchParams }));
+
 vi.mock("@/lib/wallet", () => ({ useWallet: () => wallet }));
 
 vi.mock("@/lib/api", () => ({
@@ -184,6 +190,8 @@ function mandate(overrides: Partial<ApiMandate> = {}): ApiMandate {
 }
 
 beforeEach(async () => {
+  navigation.searchParams = new URLSearchParams();
+  window.history.replaceState(null, "", "/account/");
   wallet.address = SUBSCRIBER;
   wallet.connecting = false;
   wallet.error = null;
@@ -1348,5 +1356,107 @@ describe("AccountPage vault split, grouped subscriptions and receipts (#298, #29
 
     expect(await screen.findByText("No charges yet")).toBeTruthy();
     expect(screen.queryByText("indexer 503: unavailable")).toBeNull();
+  });
+});
+
+describe("AccountPage subscriptions by merchant (#198)", () => {
+  it("groups subscriptions under merchant headings with totals in contract-only mode", async () => {
+    payflowMock.vaultBalance.mockResolvedValue(0n);
+    apiMock.mandatesOf.mockResolvedValue(null);
+    chainMock.chainMandatesOf.mockResolvedValue([
+      mandate({ id: 1, status: "Active", merchant: MERCHANT, amount: "10000000" }),
+      mandate({ id: 2, status: "Active", merchant: MERCHANT, amount: "20000000" }),
+      mandate({ id: 3, status: "Active", merchant: OTHER, amount: "50000000" }),
+      mandate({ id: 4, status: "Active", merchant: OTHER, amount: "50000000" }),
+    ]);
+
+    render(<AccountPage />);
+    await screen.findByText("Mandate #1");
+
+    const active = screen
+      .getByRole("heading", { level: 3, name: /Active/ })
+      .closest("section")!;
+    const headings = within(active).getAllByRole("heading", { level: 4 });
+    expect(headings).toHaveLength(2);
+    expect(headings[0]!.textContent).toContain("2");
+    expect(headings[1]!.textContent).toContain("2");
+    // Per-merchant totals: 1 + 2 XLM for the first merchant, 5 + 5 XLM for the second.
+    expect(within(active).getByLabelText("3 XLM")).toBeTruthy();
+    expect(within(active).getByLabelText("10 XLM")).toBeTruthy();
+  });
+});
+
+describe("AccountPage subscription filters and sorting (#199)", () => {
+  function threeMandates() {
+    return [
+      mandate({ id: 1, status: "Active", amount: "30000000", next_charge: 300, merchant: MERCHANT }),
+      mandate({ id: 2, status: "Active", amount: "10000000", next_charge: 100, merchant: MERCHANT }),
+      mandate({ id: 3, status: "Paused", amount: "20000000", next_charge: 0, merchant: MERCHANT }),
+    ];
+  }
+
+  it("sorts by next charge and amount and filters by status, keeping choices in the URL", async () => {
+    payflowMock.vaultBalance.mockResolvedValue(0n);
+    apiMock.mandatesOf.mockResolvedValue({ mandates: threeMandates() });
+    window.history.replaceState(null, "", `/account/?address=${SUBSCRIBER}`);
+
+    render(<AccountPage />);
+    await screen.findByText("Mandate #1");
+
+    const active = () =>
+      screen
+        .getByRole("heading", { level: 3, name: /Active/ })
+        .closest("section")!;
+    const activeOrder = () =>
+      within(active()).getAllByText(/^Mandate #/).map((node) => node.textContent);
+    // Soonest next charge first: #2 (100) before #1 (300).
+    expect(activeOrder()).toEqual(["Mandate #2", "Mandate #1"]);
+
+    const replaceSpy = vi.spyOn(window.history, "replaceState");
+    fireEvent.change(screen.getByLabelText("Sort by"), { target: { value: "amount" } });
+    // Largest amount first: #1 (3 XLM) before #2 (1 XLM).
+    expect(activeOrder()).toEqual(["Mandate #1", "Mandate #2"]);
+    const sortedUrl = new URL(replaceSpy.mock.calls.at(-1)![2] as string);
+    expect(sortedUrl.searchParams.get("sort")).toBe("amount");
+    expect(sortedUrl.searchParams.get("address")).toBe(SUBSCRIBER);
+
+    fireEvent.change(screen.getByLabelText("Status"), { target: { value: "paused" } });
+    expect(screen.getByText("Mandate #3")).toBeTruthy();
+    expect(screen.queryByText("Mandate #1")).toBeNull();
+    expect(screen.queryByText("Mandate #2")).toBeNull();
+    const filteredUrl = new URL(replaceSpy.mock.calls.at(-1)![2] as string);
+    expect(filteredUrl.searchParams.get("status")).toBe("paused");
+    expect(filteredUrl.searchParams.get("sort")).toBe("amount");
+    expect(filteredUrl.searchParams.get("address")).toBe(SUBSCRIBER);
+  });
+
+  it("applies status and sort from the URL on load with keyboard-accessible controls", async () => {
+    navigation.searchParams = new URLSearchParams("status=paused&sort=amount");
+    payflowMock.vaultBalance.mockResolvedValue(0n);
+    apiMock.mandatesOf.mockResolvedValue({ mandates: threeMandates() });
+
+    render(<AccountPage />);
+    await screen.findByText("Mandate #3");
+
+    const status = screen.getByLabelText("Status") as HTMLSelectElement;
+    const sort = screen.getByLabelText("Sort by") as HTMLSelectElement;
+    expect(status.tagName).toBe("SELECT");
+    expect(sort.tagName).toBe("SELECT");
+    expect(status.value).toBe("paused");
+    expect(sort.value).toBe("amount");
+    expect(screen.queryByText("Mandate #1")).toBeNull();
+    expect(screen.queryByText("Mandate #2")).toBeNull();
+  });
+
+  it("shows an empty filtered state with a way back to all statuses", async () => {
+    navigation.searchParams = new URLSearchParams("status=ended");
+    payflowMock.vaultBalance.mockResolvedValue(0n);
+    apiMock.mandatesOf.mockResolvedValue({ mandates: threeMandates() });
+
+    render(<AccountPage />);
+    expect(await screen.findByText("No subscriptions match these filters")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Show all statuses" }));
+    expect(await screen.findByText("Mandate #1")).toBeTruthy();
   });
 });

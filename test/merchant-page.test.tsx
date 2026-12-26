@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import MerchantPage from "@/app/merchant/page";
+import { PLAN_VIEW_STORAGE_KEY } from "@/lib/plan-view";
 
 /**
  * The publish form used to accept any text as a price and only fail when the
@@ -150,6 +151,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  window.localStorage.clear();
 });
 
 const PLAN_TOKEN_XLM = "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC";
@@ -411,6 +413,36 @@ describe("MerchantPage plan archive (#373)", () => {
 
     fireEvent.click(screen.getByRole("tab", { name: /Archive/ }));
     expect(screen.getByText("No archived plans")).toBeTruthy();
+  });
+
+  it("shows the count of deactivated plans hidden in the active view (#197)", async () => {
+    render(<MerchantPage />);
+    // Scoped like the rest of this describe: the plan performance table names
+    // the same plans, so an unscoped match finds two elements.
+    await within(planList()).findByText("Starter");
+
+    expect(screen.getByText("1 deactivated plan hidden")).toBeTruthy();
+    fireEvent.click(screen.getByRole("tab", { name: /Archive/ }));
+    expect(screen.queryByText("1 deactivated plan hidden")).toBeNull();
+  });
+
+  it("remembers the chosen plan view locally (#197)", async () => {
+    window.localStorage.setItem(PLAN_VIEW_STORAGE_KEY, "archive");
+    render(<MerchantPage />);
+
+    await within(planList()).findByText("Legacy");
+    expect(screen.getByRole("tab", { name: /Archive/ }).getAttribute("aria-selected")).toBe("true");
+    expect(within(planList()).queryByText("Starter")).toBeNull();
+  });
+
+  it("stores the changed plan view locally (#197)", async () => {
+    render(<MerchantPage />);
+    await within(planList()).findByText("Starter");
+
+    fireEvent.click(screen.getByRole("tab", { name: /Archive/ }));
+    expect(window.localStorage.getItem(PLAN_VIEW_STORAGE_KEY)).toBe("archive");
+    fireEvent.click(screen.getByRole("tab", { name: /Active/ }));
+    expect(window.localStorage.getItem(PLAN_VIEW_STORAGE_KEY)).toBe("active");
   });
 });
 

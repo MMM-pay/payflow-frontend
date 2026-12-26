@@ -138,4 +138,22 @@ describe("Home page protocol stats (#14)", () => {
     });
     expect(await screen.findByLabelText("2.5 USDC")).toBeTruthy();
   });
+
+  it("shows two role entry cards that work without a wallet (#200)", async () => {
+    apiMock.stats.mockResolvedValue(null);
+    chainMock.chainProtocolStats.mockResolvedValue({ plans: 3 });
+
+    render(<HomePage />);
+
+    const subscriber = screen.getByRole("link", { name: /I want to subscribe/i });
+    const merchant = screen.getByRole("link", { name: /I want to charge customers/i });
+    expect(subscriber.getAttribute("href")).toBe("/subscribe");
+    expect(merchant.getAttribute("href")).toBe("/merchant");
+    expect(subscriber.textContent).toMatch(/approve each subscription once/i);
+    expect(merchant.textContent).toMatch(/collect recurring payments/i);
+    // The role choice is a labelled region, so screen-reader users can find it.
+    expect(
+      screen.getByRole("region", { name: /Choose how you want to use Payflow/i }),
+    ).toBeTruthy();
+  });
 });
