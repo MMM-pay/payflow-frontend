@@ -38,6 +38,10 @@ export interface CreatePlanParams {
   trial?: number;
 }
 
+export interface SchedulePlanParams extends CreatePlanParams {
+  activate_at: bigint;
+}
+
 interface ReadMethod<A extends readonly unknown[], T> {
   readonly kind: "read";
   readonly method: string;
@@ -54,7 +58,7 @@ interface WriteMethod<A extends readonly unknown[]> {
   readonly encode: (source: string, ...args: A) => xdr.ScVal[];
 }
 
-export function readMethod<A extends readonly unknown[], T>(
+function readMethod<A extends readonly unknown[], T>(
   method: string,
   scope: ContractScope,
   encode: (...args: A) => xdr.ScVal[],
@@ -62,7 +66,7 @@ export function readMethod<A extends readonly unknown[], T>(
   return { kind: "read", method, scope, encode };
 }
 
-export function writeMethod<A extends readonly unknown[]>(
+function writeMethod<A extends readonly unknown[]>(
   method: string,
   scope: ContractScope,
   encode: (source: string, ...args: A) => xdr.ScVal[],
@@ -155,6 +159,24 @@ export const planRegistryMethods = {
       // contract predates payflow-contract#9 and takes five arguments; adding
       // a sixth would make every publish fail. Callers pass it only after
       // `supportsTrials` confirms the contract answers with the field.
+      ...(params.trial === undefined ? [] : [arg.u64(params.trial)]),
+    ],
+  ),
+  /**
+   * Proposed payflow-contract#24. Creates a plan that becomes active at the
+   * given unix-seconds timestamp rather than immediately. Only call when the
+   * deployed registry carries the method.
+   */
+  schedulePlan: writeMethod<[params: SchedulePlanParams]>(
+    "schedule_plan",
+    "plan_registry",
+    (source, params) => [
+      arg.address(source),
+      arg.address(params.token),
+      arg.i128(params.amount),
+      arg.u64(params.period),
+      arg.string(params.name),
+      arg.u64(params.activate_at),
       ...(params.trial === undefined ? [] : [arg.u64(params.trial)]),
     ],
   ),
@@ -345,18 +367,25 @@ export const subscriptionMethods = {
   /**
    * `max_charges` is settled with `set_max_charges` after subscribing, so the
    * argument is part of the call signature but not of the contract call.
+   * `referrer` is optional: when provided it is forwarded as the referrer
+   * address to `create_mandate`; silently omitted when the plan has no
+   * referral scheme or the contract does not support it.
    */
-  subscribe: writeMethod<[planId: number | bigint, maxCharges: number]>(
+  subscribe: writeMethod<[planId: number | bigint, maxCharges: number, referrer?: string]>(
     "subscribe",
     "subscription",
     // The contract's `subscribe(subscriber, plan_id, max_charges)` takes three
     // arguments; omitting `max_charges` makes the Wasm VM reject the call with
     // MismatchingParameterLen. 0 keeps the mandate open-ended.
-    (source, planId, maxCharges) => [
-      arg.address(source),
-      arg.u64(planId),
-      arg.u32(maxCharges),
-    ],
+    (source, planId, maxCharges, referrer) => {
+      const args: xdr.ScVal[] = [
+        arg.address(source),
+        arg.u64(planId),
+        arg.u32(maxCharges),
+      ];
+      if (referrer) args.push(arg.address(referrer));
+      return args;
+    },
   ),
   cancel: writeMethod<[mandateId: number | bigint]>(
     "cancel",

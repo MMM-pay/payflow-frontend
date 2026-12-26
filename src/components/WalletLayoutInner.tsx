@@ -2,6 +2,7 @@
 
 import { useI18n } from "@/i18n/provider";
 
+import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { LanguagePicker } from "@/i18n/LanguagePicker";
@@ -10,6 +11,7 @@ import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { WalletButton } from "@/components/WalletButton";
+import { WhatsNewPanel } from "@/components/WhatsNewPanel";
 import { PersistentWarningBanner } from "@/components/PersistentWarningBanner";
 import { Activity } from "@/components/Activity";
 import { NetworkMismatchBanner, Notice } from "@/components/ui";
@@ -29,13 +31,14 @@ import { useNetwork } from "@/lib/network";
 import { useReducedData } from "@/lib/useReducedData";
 import { useWallet } from "@/lib/wallet";
 import { copyToClipboard } from "@/lib/clipboard";
+import { routes } from "@/lib/routes";
 
 const NAV = [
-  { href: "/", label: "Overview" },
-  { href: "/subscribe", label: "Subscribe" },
-  { href: "/account", label: "My account" },
-  { href: "/merchant", label: "Merchant" },
-  { href: "/status", label: "Status" },
+  { href: routes.home(), label: "Overview" },
+  { href: routes.subscribe(), label: "Subscribe" },
+  { href: routes.account(), label: "My account" },
+  { href: routes.merchant(), label: "Merchant" },
+  { href: routes.status(), label: "Status" },
 ];
 
 function isCurrent(pathname: string, href: string): boolean {
@@ -240,8 +243,18 @@ export function WalletLayoutInner({ children }: { children: React.ReactNode }) {
               <Link
                 href="/"
                 {...(reducedData ? { prefetch: false as const } : {})}
-                className="shrink-0 text-lg font-semibold tracking-tight"
-              >{tr("Pay")}<span className="text-accent">{tr("flow")}</span>
+                className="shrink-0 flex items-center gap-2 text-lg font-semibold tracking-tight"
+              >
+                <Image
+                  src="/icon-192.png"
+                  alt=""
+                  width={24}
+                  height={24}
+                  className="rounded-sm"
+                  aria-hidden="true"
+                  priority
+                />
+                {tr("Pay")}<span className="text-accent">{tr("flow")}</span>
               </Link>
               <nav className="hidden gap-4 text-sm text-muted md:flex" aria-label={tr("Main navigation")}>
                 {NAV.map((item) => (
@@ -270,6 +283,7 @@ export function WalletLayoutInner({ children }: { children: React.ReactNode }) {
                 width, so the wrap actually happens inside the viewport. */}
             <div className="flex min-w-0 flex-wrap items-center justify-end gap-2">
               <NetworkSwitcher network={network} networks={networks} select={select} />
+              <WhatsNewPanel currentVersion={APP_VERSION} />
               <ThemeToggle />
               <WalletButton />
               <button
@@ -344,9 +358,7 @@ export function WalletLayoutInner({ children }: { children: React.ReactNode }) {
 
         {/* One landmark only: the skip link targets this id. */}
         <main id="main-content" className="flex-1 space-y-8 py-8 print:py-0">
-          <div className="print:hidden">
-            <Activity />
-          </div>
+          <Activity />
           {children}
         </main>
 

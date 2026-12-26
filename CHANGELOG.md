@@ -8,6 +8,16 @@ All notable changes to payflow-frontend. The format follows
 
 ### Added
 
+- **Subscribers can top up by whole periods (#291).** Each subscription on
+  `/account` offers **Extend coverage**, which opens the shared period/amount
+  deposit form priced from the subscription's next charge. The deposit is
+  disabled while busy or on a mismatched network, and the panel closes on
+  success.
+
+- **Large unpaid subscriber lists are virtualized (#288).** The merchant
+  dashboard's Unpaid tab now uses `VirtualList`, matching the All tab, so a
+  long list mounts only the visible rows and keeps its screen-reader count.
+
 - **Charts and retention grids now carry a textual equivalent (#318).**
   `RevenueChart` already shipped an accessible summary and a real `<table>`;
   the cohort retention grid only encoded its figures as percentage text and a

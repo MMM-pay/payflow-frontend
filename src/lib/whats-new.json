@@ -1,0 +1,15 @@
+{
+  "entries": [
+    {
+      "version": "0.2.0",
+      "date": "2026-12-22",
+      "title": "Clearer deposits and subscriptions",
+      "changes": [
+        "Vault deposits show how many billing periods they cover in plain time, such as about 4 months.",
+        "A gentle warning appears when a deposit will not cover a full period plus fees.",
+        "The subscribe confirmation shows the first and next charge dates and amounts.",
+        "This What's new panel lists recent changes and remembers the version you last opened."
+      ]
+    }
+  ]
+}

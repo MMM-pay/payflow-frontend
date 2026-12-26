@@ -128,7 +128,7 @@ export interface ApiTimelineEvent {
   token_decimals?: number | null;
 }
 
-export interface ApiTimelinePage {
+interface ApiTimelinePage {
   events: ApiTimelineEvent[];
 }
 
@@ -194,7 +194,33 @@ export function checkWebhookUrl(input: string): WebhookUrlCheck {
   return { ok: true, url: url.toString() };
 }
 
-export type VaultEventType = "deposit" | "withdraw" | "debit";
+type VaultEventType = "deposit" | "withdraw" | "debit";
+
+/**
+ * One entry in the merchant's top-subscriber leaderboard by lifetime value.
+ * Returned by `GET /api/merchants/:id/analytics` (payflow-backend#160).
+ * `lifetime_value` is in the plan's token's smallest unit as a decimal string.
+ */
+export interface ApiTopSubscriber {
+  rank: number;
+  subscriber: string;
+  lifetime_value: string;
+  plan_count: number;
+  since: number;
+}
+
+/**
+ * One upcoming charge entry for a subscriber's next 3 billing cycles.
+ * Returned by `GET /api/subscribers/:address/upcoming-charges` (payflow-backend#161).
+ * `amount` is in the token's smallest unit as a decimal string.
+ */
+export interface ApiUpcomingCharge {
+  charge_date: number;
+  mandate_id: number;
+  plan_name: string;
+  amount: string;
+  token: string;
+}
 
 export interface ApiVaultEvent {
   type: VaultEventType;
@@ -239,7 +265,7 @@ export interface ApiHealth {
 }
 
 /** One settlement pass, as the keeper records it. */
-export interface ApiKeeperPass {
+interface ApiKeeperPass {
   /** Unix seconds the pass ran at. */
   time: number;
   attempted: number;
@@ -295,27 +321,27 @@ export interface RecentCharge {
  * Each event carries the mandate id it pertains to so the UI can update
  * the affected row in place without a full reload.
  */
-export type StreamEventType =
+type StreamEventType =
   | "charge"
   | "mandate_status"
   | "mandate_pause"
   | "mandate_discount"
   | "mandate_end";
 
-export interface StreamEventBase {
+interface StreamEventBase {
   type: StreamEventType;
   mandate_id: number;
   /** Unix seconds when the event was indexed. */
   timestamp: number;
 }
 
-export interface StreamChargeEvent extends StreamEventBase {
+interface StreamChargeEvent extends StreamEventBase {
   type: "charge";
   /** The charge that was settled. */
   charge: ApiCharge;
 }
 
-export interface StreamMandateStatusEvent extends StreamEventBase {
+interface StreamMandateStatusEvent extends StreamEventBase {
   type: "mandate_status";
   /** The new status: "Active", "Paused", "Cancelled", "Completed". */
   status: string;
@@ -323,7 +349,7 @@ export interface StreamMandateStatusEvent extends StreamEventBase {
   by: "subscriber" | "merchant";
 }
 
-export interface StreamMandatePauseEvent extends StreamEventBase {
+interface StreamMandatePauseEvent extends StreamEventBase {
   type: "mandate_pause";
   /** Unix seconds when the pause ends, or null for an indefinite pause. */
   pause_until: number | null;
@@ -331,7 +357,7 @@ export interface StreamMandatePauseEvent extends StreamEventBase {
   by: "subscriber" | "merchant";
 }
 
-export interface StreamMandateDiscountEvent extends StreamEventBase {
+interface StreamMandateDiscountEvent extends StreamEventBase {
   type: "mandate_discount";
   /** New discount rate in basis points. */
   discount_bps: number;
@@ -341,7 +367,7 @@ export interface StreamMandateDiscountEvent extends StreamEventBase {
   discount_charges_made: number;
 }
 
-export interface StreamMandateEndEvent extends StreamEventBase {
+interface StreamMandateEndEvent extends StreamEventBase {
   type: "mandate_end";
   /** Who ended the mandate: "subscriber" or "merchant". */
   by: "subscriber" | "merchant";
@@ -635,6 +661,11 @@ export const api = {
     );
     return body?.webhooks ?? null;
   },
+  /** Redeliver a webhook, proposed by payflow-backend#504. */
+  redeliverWebhook: async (merchant: string, webhookId: string, deliveryId: string) => {
+    const headers = await merchantAuthHeaders(merchant);
+    return post<{ ok: boolean }>(`/api/merchants/${merchant}/webhooks/${webhookId}/deliveries/${deliveryId}/redeliver`, {}, { headers });
+  },
   /** Proposed authenticated read for payflow-backend#140. Never cache proofs. */
   webhookDeliveries: async (
     id: string,
@@ -670,6 +701,12 @@ export const api = {
   deleteWebhook: async (merchant: string, id: string) => {
     const headers = await merchantAuthHeaders(merchant);
     return del(`/api/merchants/${merchant}/webhooks/${id}`, { headers });
+  },
+  /** Cancels every active mandate on a plan (merchant-only). Resolves false on failure. */
+  cancelAllPlanMandates: async (merchant: string, planId: number | string) => {
+    const headers = await merchantAuthHeaders(merchant);
+    const res = await post<{ success?: boolean }>(`/v1/plans/${planId}/mandates/cancel-all`, {}, { headers });
+    return res !== null;
   },
   testWebhook: async (merchant: string, id: string) => {
     const headers = await merchantAuthHeaders(merchant);
@@ -737,6 +774,28 @@ export const api = {
   merchantCohortRetention: (address: string) => {
     if (!api.isConfigured()) return Promise.resolve(null);
     return get<unknown>(`/api/merchants/${address}/cohort-retention?bucket=month`);
+  },
+
+  /**
+   * Top-subscriber leaderboard by lifetime value, proposed by payflow-backend#160.
+   *
+   * Returns the merchant's top 10 subscribers ranked by total amount paid.
+   * Returns null when the backend is unreachable or the endpoint is not yet deployed.
+   */
+  merchantAnalytics: (address: string) => {
+    if (!api.isConfigured()) return Promise.resolve(null);
+    return get<{ top_subscribers: ApiTopSubscriber[] }>(`/api/merchants/${address}/analytics`);
+  },
+
+  /**
+   * Upcoming charge forecast for the next 3 billing cycles, proposed by payflow-backend#161.
+   *
+   * Returns the subscriber's expected charges across all active mandates.
+   * Returns null when the backend is unreachable or the endpoint is not yet deployed.
+   */
+  subscriberUpcomingCharges: (address: string) => {
+    if (!api.isConfigured()) return Promise.resolve(null);
+    return get<{ charges: ApiUpcomingCharge[] }>(`/api/subscribers/${address}/upcoming-charges`);
   },
 
   /**

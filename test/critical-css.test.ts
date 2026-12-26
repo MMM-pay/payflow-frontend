@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 /**
  * Critical CSS inlining (issue #537).
  *
- * Next.js's `experimental.optimizeCss` runs `critters` during the static
+ * Next.js's `experimental.optimizeCss` runs `beasties` during the static
  * export to inline above-the-fold CSS into each page's `<head>`. This guard
  * asserts that the flag is on and the peer dependency is present so the
  * feature cannot be accidentally disabled without a test failure.
@@ -17,16 +17,16 @@ describe("Critical CSS inlining (issue #537)", () => {
     expect(config).toContain("optimizeCss: true");
   });
 
-  it("has critters installed as a dev dependency", () => {
+  it("has beasties installed as a dev dependency", () => {
     const pkg = JSON.parse(
       readFileSync(join(process.cwd(), "package.json"), "utf8"),
     ) as { devDependencies?: Record<string, string> };
-    expect(pkg.devDependencies?.critters).toBeTruthy();
+    expect(pkg.devDependencies?.beasties).toBeTruthy();
   });
 
-  it("critters package is importable at build time", () => {
+  it("beasties package is importable at build time", () => {
     // Verifies the installed package resolves, not just that the entry in
     // package.json is non-empty. A missing or broken install would throw here.
-    expect(existsSync(join(process.cwd(), "node_modules", "critters"))).toBe(true);
+    expect(existsSync(join(process.cwd(), "node_modules", "beasties"))).toBe(true);
   });
 });

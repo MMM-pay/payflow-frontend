@@ -1,20 +1,19 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, useRef } from "react";
 import { useI18n } from "@/i18n/provider";
-import { api, type ApiPlan } from "@/lib/api";
-import { chainPlans } from "@/lib/chain";
+import { api, type ApiPlan, type ApiMandate } from "@/lib/api";
+import { chainMandatesFor, chainPlans } from "@/lib/chain";
+import { Money } from "@/components/Money";
 import { config } from "@/lib/config";
-// The SDK-backed contract module loads on demand, so the Stellar SDK
-// stays out of this route's first-load bundle.
 import { payflow } from "@/lib/lazy-payflow";
 import { useWallet } from "@/lib/wallet";
-import { metaFor } from "@/lib/token";
 import type { TokenMeta } from "@/lib/format";
+import { metaFor } from "@/lib/token";
 import { planAvailability } from "@/lib/availability";
 import { checkChargeLimit } from "@/lib/subscribe-confirmation";
-import { TxLink } from "@/components/ui";
-import { Money } from "@/components/Money";
+import { DepositCoverageInput } from "@/components/DepositCoverageInput";
+import { Notice, TxLink } from "@/components/ui";
 
 export function SubscribeCardFlow({
   plan,
@@ -25,47 +24,69 @@ export function SubscribeCardFlow({
   metas: Map<string, TokenMeta>;
   now: number;
 }) {
-  const { t: tr, formatAmount, translateMessage } = useI18n();
+  const { t: tr, translateMessage } = useI18n();
   const { address, networkMismatch, signXdr } = useWallet();
-
-  const [vaultBalance, setVaultBalance] = useState<bigint | null>(null);
-  const [loadingBalance, setLoadingBalance] = useState(false);
-  const [maxChargesInput, setMaxChargesInput] = useState("");
-  const [busyStep, setBusyStep] = useState<"deposit" | "subscribe" | null>(null);
+  const [loadingMandates, setLoadingMandates] = useState(false);
+  const [cancelledMandate, setCancelledMandate] = useState<ApiMandate | null>(null);
+  const [lastAmount, setLastAmount] = useState<bigint | null>(null);
+  const [maxCharges, setMaxCharges] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [done, setDone] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [depositHash, setDepositHash] = useState<string | null>(null);
-  const [subscribeHash, setSubscribeHash] = useState<string | null>(null);
 
-  const tokenContract = plan.token || config.contracts.token;
-  const meta = metaFor(metas, tokenContract);
+  const walletState = useRef({ address, networkMismatch });
+  useEffect(() => {
+    walletState.current = { address, networkMismatch };
+  }, [address, networkMismatch]);
 
-  const amountBig = BigInt(plan.amount ?? 0n);
-  // Suggest price * cap or 3 periods (default 3 periods = amount * 3)
-  const suggestedDeposit = amountBig * 3n;
-
-  const loadBalance = useCallback(async () => {
+  const checkCancelledMandate = useCallback(async () => {
     if (!address) {
-      setVaultBalance(null);
+      setCancelledMandate(null);
+      setLastAmount(null);
       return;
     }
-    setLoadingBalance(true);
+    setLoadingMandates(true);
     try {
-      const bal = await payflow.vaultBalance(address, address, tokenContract);
-      setVaultBalance(bal);
+      let mandates: ApiMandate[] = [];
+      const res = await api.mandatesFor(address);
+      if (res) {
+        mandates = res.mandates;
+      } else {
+        mandates = await chainMandatesFor(config.readSource, address);
+      }
+      // Find any cancelled mandate for this plan where subscriber is no longer subscribed
+      const match = mandates.find(
+        (m) => m.plan_id === plan.id && (m.status === "Cancelled" || m.status === "Ended")
+      );
+      // Ensure they don't have an active mandate for this plan currently
+      const activeMatch = mandates.find(
+        (m) => m.plan_id === plan.id && m.status === "Active"
+      );
+
+      if (match && !activeMatch) {
+        setCancelledMandate(match);
+        setLastAmount(BigInt(match.amount));
+      } else {
+        setCancelledMandate(null);
+        setLastAmount(null);
+      }
     } catch {
-      setVaultBalance(null);
+      setCancelledMandate(null);
+      setLastAmount(null);
     } finally {
-      setLoadingBalance(false);
+      setLoadingMandates(false);
     }
-  }, [address, tokenContract]);
+  }, [address, plan.id]);
 
   useEffect(() => {
-    void loadBalance();
-  }, [loadBalance]);
+    void checkCancelledMandate();
+  }, [checkCancelledMandate]);
 
-  const isFunded = vaultBalance !== null && vaultBalance >= amountBig;
+  const availability = planAvailability(plan, now);
+  const unavailable = plan.active !== 1 ? "This plan is closed to new subscriptions." : availability.reason;
+  const chargeLimitCheck = checkChargeLimit(maxCharges ? String(maxCharges) : undefined);
 
-  async function handleDeposit() {
+  async function handleSubscribeOrReactivate(depositAmount: bigint) {
     if (!address) {
       setError(tr("Connect a wallet first."));
       return;
@@ -74,163 +95,171 @@ export function SubscribeCardFlow({
       setError(tr("Switch your wallet to the correct network first."));
       return;
     }
-    setBusyStep("deposit");
-    setError(null);
-    setDepositHash(null);
-    try {
-      const hash = await payflow.deposit(address, signXdr, tokenContract, suggestedDeposit);
-      setDepositHash(hash);
-      await loadBalance();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setBusyStep(null);
+    if (unavailable) {
+      setError(unavailable);
+      return;
     }
-  }
+    if (!chargeLimitCheck.ok) {
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    setDone(null);
 
-  async function handleSubscribe() {
-    if (!address) {
-      setError(tr("Connect a wallet first."));
-      return;
-    }
-    if (networkMismatch) {
-      setError(tr("Switch your wallet to the correct network first."));
-      return;
-    }
-    const cap = checkChargeLimit(maxChargesInput);
-    if (!cap.ok) {
-      document.getElementById(`max-charges-${plan.id}`)?.focus();
-      return;
-    }
-    const limit = cap.limit;
-    setBusyStep("subscribe");
-    setError(null);
-    setSubscribeHash(null);
     try {
       const res = await api.plans();
-      const plansList = res ? res.plans : await chainPlans(address);
-      const latest = plansList.find((p) => p.id === plan.id);
-      if (!latest || latest.active !== 1) {
-        throw new Error(tr("This plan is no longer available."));
+      const plans = res ? res.plans : await chainPlans(address);
+      const latest = plans.find((p) => p.id === plan.id);
+      if (!latest || latest.active !== 1) throw new Error(tr("This plan is no longer available."));
+
+      if (walletState.current.address !== address || walletState.current.networkMismatch) {
+        throw new Error(tr("Wallet changed. Check your wallet and try again."));
       }
-      const hash = await payflow.subscribe(
-        address,
-        signXdr,
-        plan.id,
-        limit
-      );
-      setSubscribeHash(hash);
+
+      const tx = await payflow.subscribe(address, signXdr, plan.id, Number(depositAmount));
+      setDone(tx);
+      await checkCancelledMandate();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
-      setBusyStep(null);
+      setBusy(false);
     }
   }
 
-  const cap = checkChargeLimit(maxChargesInput);
-  const unavailable = plan.active !== 1
-    ? "This plan is closed to new subscriptions."
-    : planAvailability(plan, now).reason;
-
-  if (unavailable) {
-    return (
-      <div className="mt-3 text-xs text-muted">
-        {tr(unavailable)}
-      </div>
-    );
+  if (loadingMandates) {
+    return <div className="py-4 text-sm text-muted">{tr("Checking subscription history...")}</div>;
   }
 
   return (
-    <div className="mt-4 space-y-3 rounded-lg border border-edge/80 p-3 bg-fg/[0.02]">
-      <div className="flex items-center justify-between text-xs font-medium text-muted">
-        <span>{tr("Subscription Flow")}</span>
-        {address && !loadingBalance && (
-          <span>
-            {tr("Vault Balance:")} <strong className="tabular-nums text-fg"><Money amount={vaultBalance ?? 0n} meta={meta} /></strong>
-          </span>
-        )}
-      </div>
-
-      {error && (
-        <div role="alert" className="rounded bg-danger/10 p-2 text-xs text-danger">
-          {error}
-        </div>
+    <div className="space-y-4">
+      {error && <Notice tone="error">{error}</Notice>}
+      {done && (
+        <Notice tone="ok">
+          {cancelledMandate ? tr("Successfully re-subscribed!") : tr("Subscribed successfully!")}{ " " }
+          <TxLink hash={done} />
+        </Notice>
       )}
-
-      {!isFunded && (
-        <div className="space-y-2 rounded border border-edge p-2.5">
-          <div className="flex items-center justify-between text-xs">
-            <span className="font-medium">
-              {tr("Step 1: Fund Vault")}
-            </span>
-            <span className="text-muted">
-              {tr("Suggested: {0}", { 0: formatAmount(suggestedDeposit, meta) })}
-            </span>
-          </div>
-          <p className="text-xs text-muted">
-            {tr("Your vault needs at least one period's payment to prevent immediate past-due status.")}
-          </p>
-          {depositHash ? (
-            <div className="text-xs text-accent">
-              {tr("Deposit successful!")} <TxLink hash={depositHash} />
-            </div>
-          ) : (
-            <button
-              type="button"
-              className="btn-primary w-full text-xs py-1.5"
-              onClick={() => void handleDeposit()}
-              disabled={busyStep !== null}
-            >
-              {busyStep === "deposit" ? tr("Depositing…") : tr("Fund Vault ({0})", { 0: formatAmount(suggestedDeposit, meta) })}
-            </button>
-          )}
-        </div>
-      )}
-
-      <div className="space-y-2 rounded border border-edge p-2.5">
-        <div className="flex items-center justify-between text-xs">
-          <span className="font-medium">
-            {isFunded ? tr("Step 1: Subscribe") : tr("Step 2: Subscribe")}
-          </span>
-        </div>
         <div>
-          <label className="block text-[11px] text-muted mb-1" htmlFor={`max-charges-${plan.id}`}>
-            {tr("Max charges (0 for open-ended)")}
-          </label>
-          <input
-            id={`max-charges-${plan.id}`}
-            type="number"
-            min="0"
-            step="1"
-            className="input text-xs h-8"
-            value={maxChargesInput}
-            onChange={(e) => setMaxChargesInput(e.target.value)}
-            placeholder="0"
-            disabled={busyStep !== null}
-            aria-invalid={!cap.ok || undefined}
-            aria-describedby={!cap.ok ? `max-charges-error-${plan.id}` : undefined}
-          />
-          {!cap.ok && (
-            <p id={`max-charges-error-${plan.id}`} role="alert" className="mt-1 text-xs text-danger">
-              {translateMessage(cap.message)}
-            </p>
-          )}
-        </div>
-        {subscribeHash ? (
-          <div className="text-xs text-accent">
-            {tr("Subscribed successfully!")} <TxLink hash={subscribeHash} />
-          </div>
-        ) : (
-          <button
-            type="button"
-            className="btn-primary w-full text-xs py-1.5"
-            onClick={() => void handleSubscribe()}
-            disabled={busyStep !== null || (!isFunded && !depositHash)}
-          >
-            {busyStep === "subscribe" ? tr("Subscribing…") : tr("Open Mandate")}
-          </button>
+        <label htmlFor={`max-charges-${plan.id}`} className="block text-sm font-medium">
+          {tr("Max charges (0 for open-ended)")}
+        </label>
+        <input
+          id={`max-charges-${plan.id}`}
+          type="text"
+          inputMode="numeric"
+          className="input mt-1 w-full"
+          placeholder="0"
+          value={maxCharges}
+          onChange={(e) => setMaxCharges(e.target.value)}
+          aria-invalid={!chargeLimitCheck.ok || undefined}
+          aria-describedby={!chargeLimitCheck.ok ? `max-charges-error-${plan.id}` : undefined}
+        />
+        {!chargeLimitCheck.ok && (
+          <p id={`max-charges-error-${plan.id}`} role="alert" className="mt-1 text-xs text-error">
+            {translateMessage(chargeLimitCheck.message)}
+          </p>
         )}
       </div>
+
+      <DepositCoverageInput
+        planAmount={BigInt(plan.amount)}
+        decimals={7}
+        symbol="XLM"
+        busy={busy}
+        disabled={Boolean(unavailable)}
+        onDeposit={handleSubscribeOrReactivate}
+        initialAmount={lastAmount !== null ? lastAmount : undefined}
+        ctaLabel={cancelledMandate ? tr("Reactivate") : tr("Subscribe")}
+      />
+    </div>
+  );
+}
+interface SubscribeCardFlowProps {
+  plans: ApiPlan[];
+  onSubscribe: (plan: ApiPlan, maxCharges: string) => void;
+  busyPlanId: number | null;
+  maxChargesMap: Record<number, string>;
+  onMaxChargesChange: (planId: number, value: string) => void;
+  metas?: Map<string, TokenMeta>;
+}
+
+export function PlanComparisonTable({
+  plans,
+  onSubscribe,
+  busyPlanId,
+  maxChargesMap,
+  onMaxChargesChange,
+  metas,
+}: SubscribeCardFlowProps & { metas?: Map<string, TokenMeta> }) {
+  const { t: tr, formatPeriod } = useI18n();
+  const resolvedMetas = metas ?? new Map();
+
+  if (plans.length <= 2) {
+    return null;
+  }
+
+  return (
+    <div
+      tabIndex={0}
+      role="region"
+      aria-label={tr("Plan comparison table")}
+      className="overflow-x-auto my-6 border border-edge rounded-lg focus:outline-none focus:ring-2 focus:ring-accent"
+    >
+      <table className="w-full text-left border-collapse text-xs">
+        <thead>
+          <tr className="border-b border-edge bg-fg/[0.02]">
+            <th scope="col" className="p-3 font-semibold">{tr("Plan name")}</th>
+            <th scope="col" className="p-3 font-semibold">{tr("Price")}</th>
+            <th scope="col" className="p-3 font-semibold">{tr("Billing period")}</th>
+            <th scope="col" className="p-3 font-semibold">{tr("Trial")}</th>
+            <th scope="col" className="p-3 font-semibold">{tr("Max charges")}</th>
+            <th scope="col" className="p-3 font-semibold text-right">{tr("Action")}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {plans.map((plan) => {
+            const maxCharges = maxChargesMap[plan.id] ?? "";
+            const isBusy = busyPlanId === plan.id;
+
+            return (
+              <tr key={plan.id} className="border-b border-edge/60 last:border-0">
+                <td className="p-3 font-medium whitespace-nowrap">
+                  {plan.name || `Plan #${plan.id}`}
+                </td>
+                <td className="p-3 font-mono">
+                  <Money amount={BigInt(plan.amount)} meta={metaFor(resolvedMetas, plan.token || config.contracts.token)} />
+                </td>
+                <td className="p-3">
+                  {formatPeriod(plan.period)}
+                </td>
+                <td className="p-3">
+                  {plan.trial ? Math.round(plan.trial / 86400) : 0}
+                </td>
+                <td className="p-3">
+                  <input
+                    type="number"
+                    min="0"
+                    aria-label={tr("Max charges for {name}", { name: plan.name || `Plan #${plan.id}` })}
+                    value={maxCharges}
+                    onChange={(e) => onMaxChargesChange(plan.id, e.target.value)}
+                    className="w-24 px-2 py-1 text-right text-sm border rounded bg-transparent border-edge"
+                  />
+                </td>
+                <td className="p-3 text-right">
+                  <button
+                    type="button"
+                    disabled={isBusy || plan.active !== 1}
+                    onClick={() => onSubscribe(plan, maxCharges)}
+                    className="px-3 py-1 bg-accent text-ink rounded text-sm hover:opacity-90 disabled:opacity-50"
+                  >
+                    {isBusy ? tr("Subscribing...") : tr("Subscribe")}
+                  </button>
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
     </div>
   );
 }

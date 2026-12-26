@@ -1,14 +1,15 @@
 "use client";
 
 import { useI18n } from "@/i18n/provider";
+import { useMerchantData } from "@/hooks/useMerchantData";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 
 import dynamic from "next/dynamic";
 import { api, checkWebhookUrl, type ApiChargeAttempt, type ApiMandate, type ApiPlan, type ApiWebhook, type MerchantSummary, type StreamEvent } from "@/lib/api";
-import { buildCsv, buildMonthlyRevenueCsv, buildSubscribersCsv, downloadCsv, exportFilename, monthlyRevenueFilename, subscribersFilename, type ChargeRow, type MonthlyRevenueRow, type SubscriberRow } from "@/lib/csv";
-import { fillBuckets, parseRevenue, type BucketSize, type RevenuePoint } from "@/lib/revenue";
+import { activeMandatesFilename, buildActiveMandatesCsv, buildCsv, buildMonthlyRevenueCsv, buildPlansCsv, buildSubscribersCsv, downloadCsv, exportFilename, monthlyRevenueFilename, plansFilename, subscribersFilename, type ChargeRow, type MonthlyRevenueRow, type PlanRow, type SubscriberRow } from "@/lib/csv";
+import { fillBuckets, parseRevenue, rangeDays, rangeFrom, REVENUE_RANGES, type BucketSize, type RevenuePoint, type RevenueRange } from "@/lib/revenue";
 import { parseMerchantChurn, type MerchantChurnMonth } from "@/lib/churn";
 import { endMandatesSequentially, type EndOutcome, chainMerchantMandatesPage, chainMerchantSummary, chainPlanSubscriberCount, chainPlansOf, chainUnpaidMandates, endable, mandateFunding, mergeMandates, MERCHANT_MANDATE_PAGE_SIZE, type UnpaidMandate } from "@/lib/chain";
 import { config, type ConfiguredToken } from "@/lib/config";
@@ -53,10 +54,9 @@ import {
   type MerchantProfile,
 } from "@/lib/profile";
 import { useWallet } from "@/lib/wallet";
-import { useStream } from "@/lib/stream";
 import{ feeSplit, fromStroops, type FeeSplit, type TokenMeta } from "@/lib/format";
 import { metaFor, useTokenMetas } from "@/lib/token";
-import { supportsTrials, TRIAL_OPTIONS } from "@/lib/trial";
+import { supportsTrials, TRIAL_OPTIONS, trialSeconds } from "@/lib/trial";
 import { CUSTOM_PERIOD, DEFAULT_PERIOD, PERIOD_PRESETS, PERIOD_UNITS, checkCustomPeriod, checkPeriodSeconds, type PeriodCheck } from "@/lib/period";
 import { countOpenMandates, filterAndSortPlans, planDisplayName } from "@/lib/plans";
 import { formatUsdEstimate, formatUsdcEstimate, useXlmUsdPrice } from "@/lib/price";
@@ -75,9 +75,10 @@ function validatePlanNameLocal(name: string): string | null {
 
 import { OnboardingChecklist } from "@/components/OnboardingChecklist";
 import { SectionShortcuts } from "@/components/SectionShortcuts";
-import { AddressLink, Badge, Empty, InlineError, Notice, Panel, SkeletonRows, Stat, TimeAgo, TxLink } from "@/components/ui";
+import { Badge, Empty, InlineError, Notice, Panel, SkeletonRows, Stat, TimeAgo, TxLink } from "@/components/ui";
 import { Search } from "@/components/Search";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { UpcomingChargesPanel } from "@/components/UpcomingCharges";
 import { confirmTitle } from "@/lib/confirm-title";
 import { DiscountForm } from "@/components/DiscountForm";
 import { InfoTip } from "@/components/Tooltip";
@@ -86,10 +87,13 @@ import { ContractVersionNotice } from "@/components/ContractVersionNotice";
 import { SyncLagIndicator } from "@/components/SyncLagIndicator";
 import { StaleDataNotice } from "@/components/StaleDataNotice";
 import { Money } from "@/components/Money";
+import { AddressDisplay } from "@/components/AddressDisplay";
 import { NotificationCentre } from "@/components/NotificationCentre";
+import { PlanPerformanceTable } from "@/components/PlanPerformanceTable";
 import { evaluateMerchantNotifications } from "@/lib/notifications";
 import { planLink } from "@/lib/share";
 import { buildEmbedSnippet } from "@/lib/embed";
+import { routes } from "@/lib/routes";
 
 function RevenueChartSkeleton() {
   const { t: tr } = useI18n();
@@ -154,9 +158,6 @@ const PERIOD_OPTIONS = [
   { label: "Monthly", value: 2_592_000 },
   { label: "Yearly", value: 31_536_000 },
 ];
-
-/** How far back the revenue chart looks, in days. */
-const REVENUE_WINDOW_DAYS = 90;
 
 /** localStorage key for the dismissed onboarding checklist. */
 const ONBOARDING_DISMISSED_KEY = "payflow:merchant:onboarding-dismissed";
@@ -404,7 +405,7 @@ function ChargeAttemptsHistory({
         aria-expanded={expanded}
         aria-controls={`attempts-${mandateId}`}
       >
-        {expanded ? "▼" : "▶"}{" "}{tr("Charge attempt history")}</button>
+        <span aria-hidden="true">{expanded ? "▼" : "▶"}</span>{" "}{tr("Charge attempt history")}</button>
       {expanded && (
         <div id={`attempts-${mandateId}`} className="mt-2 rounded-lg border border-edge p-3">
           {loading ? (
@@ -955,7 +956,6 @@ function RefundForm({
 export default function MerchantPage() {
   const { checkAmount, t: tr, formatPeriod, translateMessage, unitLabel, trialBadge, formatTokenValue, discountBadge, formatUsdString, formatNumber } = useI18n();
   const { address, networkMismatch, signXdr, connect, connecting } = useWallet();
-  const [plans, setPlans] = useState<ApiPlan[] | null>(null);
   // Filter state for the merchant's own plan listing. Search is by name, the
   // token filter narrows the same list, and the active/archive tab decides
   // whether live or deactivated plans are shown.
@@ -964,40 +964,20 @@ export default function MerchantPage() {
   // Deactivated plans live in their own tab instead of being mixed into the
   // listing merchants use to manage live plans.
   const [planView, setPlanView] = useState<"active" | "archive">("active");
-  const [mandates, setMandates] = useState<ApiMandate[] | null>(null);
-  const [unpaidMandates, setUnpaidMandates] = useState<import("@/lib/chain").UnpaidMandate[] | null>(null);
   const [subscribersTab, setSubscribersTab] = useState<"all" | "unpaid">("all");
-  const [summary, setSummary] = useState<MerchantSummary | null>(null);
-  /**
-   * Per-plan performance stats keyed by plan id.
-   *
-   * A missing key means the fetch has not returned yet (loading).
-   * `null` means neither the API nor the contract could supply the data —
-   * the stats block is hidden entirely.
-   * `{ subscriber_count }` alone (no `total_collected`) means only the
-   * contract's open-mandate counter was available; charge history requires
-   * the indexer, so Collected and Cancellations stay hidden.
-   * A full object means the backend supplied all three figures.
-   */
-  const [planStats, setPlanStats] = useState<
-    Record<number, { subscriber_count: number; total_collected?: string; cancellations?: number } | null>
-  >({});
-  // Vault balance per subscriber address, read in parallel with mandates.
-  const [balances, setBalances] = useState<Record<string, bigint | null>>({});
-  // Total mandates behind the merchant index, when the source can say.
-  const [mandateTotal, setMandateTotal] = useState<number | null>(null);
-  // True once every page has been read (or the source stopped returning rows).
-  const [mandatesComplete, setMandatesComplete] = useState(false);
-  const [moreBusy, setMoreBusy] = useState(false);
-  const [moreError, setMoreError] = useState<string | null>(null);
   const [exporting, setExporting] = useState(false);
   const [monthlyExporting, setMonthlyExporting] = useState(false);
   // Independent of the batch-end selection: a merchant may want to export a
   // subscriber they would never end, so the two sets stay separate.
   const [exportSelected, setExportSelected] = useState<Set<number>>(new Set());
   const [exportingSubscribers, setExportingSubscribers] = useState(false);
+  const [exportingPlans, setExportingPlans] = useState(false);
+  const [exportingActiveMandates, setExportingActiveMandates] = useState(false);
+  // The plan whose values were copied into the publish form, if any.
+  const [duplicatingFrom, setDuplicatingFrom] = useState<number | null>(null);
   const [feeBps, setFeeBps] = useState<number | null>(null);
   const [bucketSize, setBucketSize] = useState<BucketSize>("day");
+  const [revenueRange, setRevenueRange] = useState<RevenueRange>("90d");
   /**
    * null while loading or when the backend cannot serve the endpoint; the
    * chart is hidden with an explanation rather than drawn as an empty box, so
@@ -1007,6 +987,7 @@ export default function MerchantPage() {
   const [revenueUnavailable, setRevenueUnavailable] = useState(false);
 
   const [name, setName] = useState("");
+  const [nameTouched, setNameTouched] = useState(false);
   const [price, setPrice] = useState("");
   const [priceTouched, setPriceTouched] = useState(false);
   // The period picker's two halves: which preset (or "Custom…"), and — only
@@ -1017,6 +998,7 @@ export default function MerchantPage() {
   const [periodCount, setPeriodCount] = useState("");
   const [periodUnit, setPeriodUnit] = useState("day");
   const [trial, setTrial] = useState(0);
+  const [activateAt, setActivateAt] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
   // Ending is permanent, so the End button asks for a second click.
   const [confirmEnd, setConfirmEnd] = useState<number | null>(null);
@@ -1070,9 +1052,6 @@ export default function MerchantPage() {
 
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
-  // When the projections on this page were last received, for staleness.
-  const [lastLoadedAt, setLastLoadedAt] = useState<number | null>(null);
-  const [refreshing, setRefreshing] = useState(false);
   // Ids of mandates ticked for the "End selected" batch action.
   const [selected, setSelected] = useState<Set<number>>(new Set());
   // Whether the batch-end confirmation dialog is open.
@@ -1114,9 +1093,33 @@ export default function MerchantPage() {
   const [profile, setProfile] = useState<MerchantProfile>(emptyProfile);
   const [profileSupported, setProfileSupported] = useState(false);
 
-  // Track who paused each mandate: "subscriber" | "merchant" | undefined
-  // Updated by the SSE stream when available.
-  const [pausedBy, setPausedBy] = useState<Map<number, "subscriber" | "merchant">>(new Map());
+  const onMandatesLoaded = useCallback((rows: ApiMandate[]) => {
+    // Drop selections for mandates that no longer exist or are no longer endable.
+    const endableIds = new Set(rows.filter(endable).map((r) => r.id));
+    setSelected((prev) => new Set([...prev].filter((id) => endableIds.has(id))));
+    // Export selection follows the same rule: a mandate that vanished from a
+    // refresh must not be exported from stale state.
+    const mandateIds = new Set(rows.map((r) => r.id));
+    setExportSelected((prev) => new Set([...prev].filter((id) => mandateIds.has(id))));
+  }, []);
+
+  const {
+    plans,
+    mandates,
+    unpaidMandates,
+    summary,
+    planStats,
+    balances,
+    mandateTotal,
+    mandatesComplete,
+    moreBusy,
+    moreError,
+    lastLoadedAt,
+    refreshing,
+    pausedBy,
+    load,
+    loadMoreMandates,
+  } = useMerchantData({ address, onMandatesLoaded });
 
   const tokens: readonly ConfiguredToken[] =
     (config as unknown as { tokens?: ConfiguredToken[] }).tokens ?? DEFAULT_TOKENS;
@@ -1159,9 +1162,12 @@ export default function MerchantPage() {
     return ids;
   }, [plans, planToken]);
 
-  // The contract rejects a name over MAX_NAME_LEN bytes, so catch it here
-  // rather than letting the user pay for a transaction that will fail.
-  const nameTooLong = nameByteLength(name.trim()) > MAX_NAME_LEN;
+  // The form checks the name with the same rules as validatePlanName: an
+  // over-long name is rejected by the contract, and an empty name needs a
+  // clear prompt once the merchant has interacted with the field. The prompt
+  // waits for a touch so an untouched form does not open with an accusation.
+  const nameError = validatePlanNameLocal(name);
+  const showNameError = nameError !== null && (nameTouched || name.trim() !== "");
   // Same reasoning for the price: a bad one only fails once the wallet has
   // already opened, so the form says so up front and keeps Publish disabled.
   // The message waits for a first keystroke — an untouched empty field is not
@@ -1241,268 +1247,6 @@ export default function MerchantPage() {
     void loadProfile();
   }, [loadProfile]);
 
-  // Mirrors the live wallet address so a page that resolves after the wallet
-  // switched accounts cannot write the previous merchant's rows onto the new
-  // one's dashboard.
-  const addressRef = useRef(address);
-  useEffect(() => {
-    addressRef.current = address;
-  }, [address]);
-
-  /**
-   * One page of the merchant's mandates: newest first, `offset` rows already
-   * shown. The indexer is preferred; contract state is the fallback, exactly
-   * as for the rest of the dashboard.
-   */
-  const readMandatePage = useCallback(
-    async (
-      merchant: string,
-      offset: number,
-    ): Promise<{ rows: ApiMandate[]; total: number | null; done: boolean }> => {
-      const fromApi = api.isConfigured()
-        ? await api.mandatesFor(merchant, { offset, limit: MERCHANT_MANDATE_PAGE_SIZE })
-        : null;
-      if (fromApi) {
-        return {
-          rows: fromApi.mandates,
-          total: null,
-          // A short page is the only portable "no more rows" signal an
-          // optional paging API can give; a backend that ignores paging
-          // simply answers everything on the first page.
-          done: fromApi.mandates.length < MERCHANT_MANDATE_PAGE_SIZE,
-        };
-      }
-      const page = await chainMerchantMandatesPage(
-        merchant,
-        merchant,
-        offset,
-        MERCHANT_MANDATE_PAGE_SIZE,
-      );
-      return {
-        rows: page.rows,
-        total: page.total,
-        done: page.total !== null && offset + page.rows.length >= page.total,
-      };
-    },
-    [],
-  );
-
-  /** Read vault balances for subscribers not already looked up. */
-  const readBalances = useCallback(
-    async (subscribers: string[]): Promise<Record<string, bigint | null>> => {
-      if (!address) return {};
-      const settled = await Promise.allSettled(
-        subscribers.map((sub) => payflow.vaultBalance(address, sub, config.contracts.token)),
-      );
-      const found: Record<string, bigint | null> = {};
-      subscribers.forEach((sub, i) => {
-        if (settled[i]?.status === "fulfilled") found[sub] = settled[i].value;
-      });
-      return found;
-    },
-    [address],
-  );
-
-  const load = useCallback(async () => {
-    if (!address) return;
-    setRefreshing(true);
-    const [p, m, s] = await Promise.all([
-      api.plans(address),
-      // A failed fallback read must not take the whole dashboard down with it:
-      // an empty list is the pre-paging behaviour for an unreadable index.
-      readMandatePage(address, 0).catch(() => ({ rows: [], total: null, done: true })),
-      api.merchantSummary(address),
-    ]);
-
-    let loadedPlans: ApiPlan[] = [];
-    if (p) {
-      p.plans.forEach((plan) => observeContractRecord("plan", plan));
-      loadedPlans = p.plans;
-    } else {
-      try {
-        loadedPlans = await chainPlansOf(address, address);
-      } catch {
-        loadedPlans = [];
-      }
-    }
-
-    const rows = m.rows;
-
-    // The wallet may have switched accounts while these reads were in flight.
-    if (addressRef.current !== address) return;
-
-    setPlans(loadedPlans);
-    setMandates(rows);
-    setMandateTotal(m.total);
-    setMandatesComplete(m.done);
-    setMoreError(null);
-    rows.forEach((mandate) => observeContractRecord("mandate", mandate));
-    // Drop selections for mandates that no longer exist or are no longer endable.
-    const endableIds = new Set(rows.filter(endable).map((r) => r.id));
-    setSelected((prev) => new Set([...prev].filter((id) => endableIds.has(id))));
-    // Export selection follows the same rule: a mandate that vanished from a
-    // refresh must not be exported from stale state.
-    const mandateIds = new Set(rows.map((r) => r.id));
-    setExportSelected((prev) => new Set([...prev].filter((id) => mandateIds.has(id))));
-
-    // Load unpaid mandates
-    try {
-      const unpaidResponse = await api.unpaidMandates(address);
-      if (unpaidResponse && unpaidResponse.unpaid) {
-        // Backend provided unpaid list, convert to UnpaidMandate format
-        const now = Math.floor(Date.now() / 1000);
-        const unpaidList: UnpaidMandate[] = await Promise.all(
-          unpaidResponse.unpaid.map(async (mandate) => {
-            try {
-              const amount = BigInt(mandate.amount);
-              const balance = await payflow.vaultBalance(address, mandate.subscriber, mandate.token ?? config.contracts.token);
-              const shortfall = balance !== null && amount > balance ? amount - balance : 0n;
-              return {
-                mandate,
-                shortfall,
-                overdueDuration: now - mandate.next_charge,
-              };
-            } catch {
-              // If vault balance read fails, estimate from mandate being in unpaid list
-              return {
-                mandate,
-                shortfall: BigInt(mandate.amount),
-                overdueDuration: now - mandate.next_charge,
-              };
-            }
-          })
-        );
-        setUnpaidMandates(unpaidList.filter(u => u.shortfall > 0n));
-      } else {
-        // Fallback to contract-only mode
-        try {
-          const unpaidList = await chainUnpaidMandates(address, address);
-          setUnpaidMandates(unpaidList);
-        } catch {
-          setUnpaidMandates([]);
-        }
-      }
-    } catch {
-      // API method doesn't exist or failed - fallback to contract-only mode
-      try {
-        const unpaidList = await chainUnpaidMandates(address, address);
-        setUnpaidMandates(unpaidList);
-      } catch {
-        setUnpaidMandates([]);
-      }
-    }
-
-    // Revenue totals come from charge history, which only the indexer has.
-    setSummary(s ?? chainMerchantSummary(address, rows));
-
-    // Per-plan stats: try the backend first; fall back to the contract for
-    // the subscriber count only (total_collected and cancellations require
-    // charge history which only the indexer holds).
-    if (loadedPlans.length > 0) {
-      void Promise.all(
-        loadedPlans.map(async (plan) => {
-          const apiStats = typeof api.planStats === "function" ? await api.planStats(plan.id) : null;
-          if (apiStats !== null) {
-            setPlanStats((prev) => ({ ...prev, [plan.id]: apiStats }));
-            return;
-          }
-          // API unavailable: read subscriber count from contract state if
-          // the contract supports it. total_collected and cancellations are
-          // not derivable from chain alone, so they stay absent and the UI
-          // hides them.
-          const count = await chainPlanSubscriberCount(address, plan.id);
-          setPlanStats((prev) => ({
-            ...prev,
-            [plan.id]: count !== null ? { subscriber_count: count } : null,
-          }));
-        }),
-      );
-    }
-
-    // Read each subscriber's vault balance in parallel so the dashboard can
-    // flag mandates that will fail. Individual reads may fail without breaking
-    // the whole list.
-    const b = await readBalances([...new Set(rows.map((row) => row.subscriber))]);
-    if (addressRef.current !== address) return;
-    setBalances(b);
-  }, [address, readBalances, readMandatePage]);
-
-  /**
-   * Read the next page of older mandates and append it.
-   *
-   * Paging is offset based because the contract index is; `mergeMandates`
-   * keys by id so a subscription opened mid-page cannot duplicate a row.
-   */
-  async function loadMoreMandates() {
-    if (!address || mandates === null || moreBusy || mandatesComplete) return;
-    const merchant = address;
-    setMoreBusy(true);
-    setMoreError(null);
-    try {
-      const page = await readMandatePage(merchant, mandates.length);
-      if (addressRef.current !== merchant) return;
-
-      const merged = mergeMandates(mandates, page.rows);
-      page.rows.forEach((mandate) => observeContractRecord("mandate", mandate));
-      setMandates(merged);
-      if (page.total !== null) setMandateTotal(page.total);
-      // Stop when the source says it is done, or when a page added nothing —
-      // otherwise an indexer that ignores `offset` would load forever.
-      if (page.done || merged.length === mandates.length) setMandatesComplete(true);
-      // Without the backend, the totals are derived from the rows on screen.
-      setSummary((prev) =>
-        prev && prev.totalCollected !== null ? prev : chainMerchantSummary(merchant, merged),
-      );
-
-      const unseen = [...new Set(page.rows.map((row) => row.subscriber))].filter(
-        (subscriber) => !(subscriber in balances),
-      );
-      if (unseen.length > 0) {
-        const found = await readBalances(unseen);
-        if (addressRef.current !== merchant) return;
-        setBalances((prev) => ({ ...prev, ...found }));
-      }
-    } catch (err) {
-      setMoreError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setMoreBusy(false);
-    }
-  }
-
-  // SSE stream for live updates (payflow-backend#19)
-  useStream({
-    address,
-    role: "merchant",
-    onEvent: useCallback((event: StreamEvent) => {
-      if (event.type === "mandate_pause") {
-        setPausedBy((prev) => {
-          const next = new Map(prev);
-          next.set(event.mandate_id, event.by);
-          return next;
-        });
-      }
-      if (event.type === "mandate_status") {
-        setPausedBy((prev) => {
-          const next = new Map(prev);
-          // If status becomes Active, the pause is over
-          if (event.status === "Active") {
-            next.delete(event.mandate_id);
-          }
-          return next;
-        });
-      }
-      // For other events (charge, discount, end), trigger a reload
-      // to get fresh data from the indexer
-      if (event.type === "charge" || event.type === "mandate_discount" || event.type === "mandate_end") {
-        void load();
-      }
-    }, [load]),
-    enabled: api.isConfigured(),
-  });
-
-  useEffect(() => {
-    void load();
-  }, [load]);
 
   /**
    * Whether the deployed contract can carry a discount.
@@ -1643,20 +1387,22 @@ export default function MerchantPage() {
   }, [address]);
 
   /**
-   * Revenue over time, refetched when the granularity changes.
+   * Revenue over time, refetched when the granularity or range changes.
    *
-   * 90 days covers a quarterly cycle, which is the longest window a daily
-   * series stays readable at this width; weekly covers a year in the same
-   * number of columns.
+   * 90 days covers a quarterly cycle; 7 and 30 days are shorter windows, and
+   * all time omits `from` so the stats API decides where history starts.
    */
   useEffect(() => {
     if (!address) return;
     let live = true;
     const now = Math.floor(Date.now() / 1000);
-    const from = now - REVENUE_WINDOW_DAYS * 86_400;
+    const from = rangeFrom(revenueRange, now);
+    const params: { bucket: string; from?: number; to: number } = { bucket: bucketSize, to: now };
+    if (from !== undefined) params.from = from;
     setRevenueUnavailable(false);
+    setRevenue(null);
     void api
-      .merchantRevenue(address, { bucket: bucketSize, from, to: now })
+      .merchantRevenue(address, params)
       .then((body) => {
         if (!live) return;
         const parsed = parseRevenue(body);
@@ -1665,15 +1411,21 @@ export default function MerchantPage() {
           setRevenue(null);
           return;
         }
-        setRevenue(fillBuckets(parsed, bucketSize, from, now));
+        // An all-time series starts at its first real bucket; an empty one
+        // stays empty rather than inventing a span from 1970.
+        const start = from ?? parsed[0]?.start ?? now;
+        setRevenue(fillBuckets(parsed, bucketSize, start, now));
       })
       .catch(() => {
-        if (live) setRevenueUnavailable(true);
+        if (live) {
+          setRevenueUnavailable(true);
+          setRevenue(null);
+        }
       });
     return () => {
       live = false;
     };
-  }, [address, bucketSize]);
+  }, [address, bucketSize, revenueRange]);
 
   const firstPlan = plans?.[0];
   const firstPlanId = firstPlan?.id;
@@ -1747,6 +1499,28 @@ export default function MerchantPage() {
     });
   }
 
+  /** Build one export row for a mandate, shared by the selected and active exports. */
+  function subscriberExportRow(m: ApiMandate): SubscriberRow {
+    const meta = metaFor(metas, m.token ?? config.contracts.token);
+    const plan = (plans ?? []).find((p) => p.id === m.plan_id);
+    const next = Number.isFinite(m.next_charge) && m.next_charge > 0
+      ? new Date(m.next_charge * 1000).toISOString()
+      : "—";
+    return {
+      mandateId: m.id,
+      subscriber: m.subscriber,
+      planId: m.plan_id,
+      planName: plan ? planDisplayName(plan) : `Plan #${m.plan_id}`,
+      status: m.status,
+      amount: fromStroops(m.amount, meta.decimals, meta.decimals),
+      token: meta.symbol,
+      periodSeconds: m.period,
+      chargesMade: m.charges_made,
+      maxCharges: m.max_charges,
+      nextCharge: next,
+    };
+  }
+
   /**
    * Export the selected subscribers (one row per mandate) as CSV.
    *
@@ -1764,26 +1538,7 @@ export default function MerchantPage() {
       }
       const rows: SubscriberRow[] = (mandates ?? [])
         .filter((m) => exportSelected.has(m.id))
-        .map((m) => {
-          const meta = metaFor(metas, m.token ?? config.contracts.token);
-          const plan = (plans ?? []).find((p) => p.id === m.plan_id);
-          const next = Number.isFinite(m.next_charge) && m.next_charge > 0
-            ? new Date(m.next_charge * 1000).toISOString()
-            : "—";
-          return {
-            mandateId: m.id,
-            subscriber: m.subscriber,
-            planId: m.plan_id,
-            planName: plan ? planDisplayName(plan) : `Plan #${m.plan_id}`,
-            status: m.status,
-            amount: fromStroops(m.amount, meta.decimals, meta.decimals),
-            token: meta.symbol,
-            periodSeconds: m.period,
-            chargesMade: m.charges_made,
-            maxCharges: m.max_charges,
-            nextCharge: next,
-          };
-        });
+        .map(subscriberExportRow);
       if (rows.length === 0) {
         setError(tr("None of the selected subscribers are still listed. Refresh and try again."));
         return;
@@ -1797,6 +1552,105 @@ export default function MerchantPage() {
       setError(tr("Could not build the subscriber export. Nothing was downloaded."));
     } finally {
       setExportingSubscribers(false);
+    }
+  }
+
+  /** Export every currently active mandate as one CSV. */
+  function exportActiveMandatesCsv() {
+    if (!address) return;
+    setExportingActiveMandates(true);
+    setError(null);
+    try {
+      const rows = (mandates ?? [])
+        .filter((m) => m.status === "Active")
+        .map(subscriberExportRow);
+      if (rows.length === 0) {
+        setError(tr("There are no active mandates to export."));
+        return;
+      }
+      downloadCsv(
+        buildActiveMandatesCsv(rows),
+        activeMandatesFilename(address, new Date().toISOString().slice(0, 10)),
+      );
+    } catch {
+      setError(tr("Could not build the active mandates export. Nothing was downloaded."));
+    } finally {
+      setExportingActiveMandates(false);
+    }
+  }
+
+  /** Export the merchant's plan catalogue as one CSV. */
+  function exportPlansCsv() {
+    if (!address) return;
+    setExportingPlans(true);
+    setError(null);
+    try {
+      const rows: PlanRow[] = (plans ?? []).map((plan) => {
+        const meta = metaFor(metas, plan.token);
+        return {
+          planId: plan.id,
+          name: planDisplayName(plan),
+          token: meta.symbol,
+          tokenContract: plan.token,
+          amount: fromStroops(plan.amount, meta.decimals, meta.decimals),
+          periodSeconds: plan.period,
+          active: plan.active === 1 ? "Active" : "Inactive",
+          trialSeconds: trialSeconds(plan),
+          subscribers: countOpenMandates(
+            plan.id,
+            mandates,
+            planStats[plan.id]?.subscriber_count,
+          ),
+        };
+      });
+      if (rows.length === 0) {
+        setError(tr("There are no plans to export."));
+        return;
+      }
+      downloadCsv(
+        buildPlansCsv(rows),
+        plansFilename(address, new Date().toISOString().slice(0, 10)),
+      );
+    } catch {
+      setError(tr("Could not build the plan export. Nothing was downloaded."));
+    } finally {
+      setExportingPlans(false);
+    }
+  }
+
+  /** Pre-fill the publish form from an existing plan and bring it into view. */
+  function duplicatePlan(plan: ApiPlan) {
+    const meta = metaFor(metas, plan.token);
+    setName(plan.name ?? "");
+    setPrice(fromStroops(plan.amount, meta.decimals, meta.decimals));
+    setPriceTouched(false);
+    setSelectedToken(plan.token || config.contracts.token || tokens[0]?.id || "");
+
+    if (PERIOD_PRESETS.some((preset) => preset.value === plan.period)) {
+      setPeriodPreset(String(plan.period));
+      setPeriodCount("");
+      setPeriodUnit("day");
+    } else {
+      const unit =
+        PERIOD_UNITS.find((candidate) => plan.period % candidate.seconds === 0) ??
+        PERIOD_UNITS[0]!;
+      setPeriodPreset(CUSTOM_PERIOD);
+      setPeriodUnit(unit.name);
+      setPeriodCount(String(plan.period / unit.seconds));
+    }
+
+    setTrial(trialSupported ? trialSeconds(plan) : 0);
+    setDuplicatingFrom(plan.id);
+    setError(null);
+    setDone(null);
+
+    try {
+      document
+        .getElementById("publish-plan")
+        ?.scrollIntoView?.({ behavior: "smooth", block: "start" });
+      document.getElementById("plan-name")?.focus();
+    } catch {
+      // Scrolling/focus is progressive enhancement; the form is still filled.
     }
   }
 
@@ -2019,6 +1873,8 @@ export default function MerchantPage() {
     }
   }
 
+  const revenueRangeDays = rangeDays(revenueRange);
+
   if (!address) {
     return (
       <div className="space-y-6">
@@ -2044,7 +1900,14 @@ export default function MerchantPage() {
 
   return (
     <div className="space-y-6">
-      <h1 className="text-2xl font-semibold tracking-tight">{tr("Merchant dashboard")}</h1>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-2xl font-semibold tracking-tight">{tr("Merchant dashboard")}</h1>
+        {api.isConfigured() && (
+          <Link href="/statement" className="btn-ghost">
+            {tr("Monthly statement")}
+          </Link>
+        )}
+      </div>
       <SectionShortcuts />
       {onboardingDismissed === false && (
         <OnboardingChecklist
@@ -2060,6 +1923,29 @@ export default function MerchantPage() {
           }}
         />
       )}
+
+      {plans !== null &&
+        plans.length === 0 &&
+        (mandates?.length ?? 0) === 0 && (
+          <Panel title={tr("Start accepting payments")}>
+            <Empty
+              title={tr("Create your first plan")}
+              action={
+                <a
+                  href="#publish-plan"
+                  className="btn-primary"
+                  onClick={() => document.getElementById("plan-name")?.focus()}
+                >
+                  {tr("Create a plan")}
+                </a>
+              }
+            >
+              {tr(
+                "Publish your first plan to start accepting recurring payments. Set a price and a billing period, then share your public page with subscribers.",
+              )}
+            </Empty>
+          </Panel>
+        )}
 
       <ProfilePanel
         key={address}
@@ -2083,9 +1969,28 @@ export default function MerchantPage() {
 
       <Panel
         title={tr("Revenue over time")}
-        subtitle={tr("Net of the protocol fee, over the last {0} days.", { "0": REVENUE_WINDOW_DAYS })}
+        subtitle={
+          revenueRangeDays === null
+            ? tr("Net of the protocol fee, over all time.")
+            : tr("Net of the protocol fee, over the last {0} days.", { "0": revenueRangeDays })
+        }
         actions={
-          revenue !== null ? (
+          <div className="flex flex-wrap items-end gap-3">
+            <label htmlFor="revenue-range" className="flex items-center gap-2 text-sm text-muted">
+              <span className="sr-only sm:not-sr-only">{tr("Range")}</span>
+              <select
+                id="revenue-range"
+                className="input w-auto py-1"
+                value={revenueRange}
+                onChange={(e) => setRevenueRange(e.target.value as RevenueRange)}
+              >
+                {REVENUE_RANGES.map((range) => (
+                  <option key={range} value={range}>
+                    {range === "7d" ? tr("Last 7 days") : range === "30d" ? tr("Last 30 days") : range === "90d" ? tr("Last 90 days") : tr("All time")}
+                  </option>
+                ))}
+              </select>
+            </label>
             <label htmlFor="revenue-bucket" className="flex items-center gap-2 text-sm text-muted">
               <span className="sr-only sm:not-sr-only">{tr("Group by")}</span>
               <select
@@ -2098,7 +2003,7 @@ export default function MerchantPage() {
                 <option value="week">{tr("Week")}</option>
               </select>
             </label>
-          ) : undefined
+          </div>
         }
       >
         {revenueUnavailable ? (
@@ -2116,6 +2021,13 @@ export default function MerchantPage() {
           <RevenueChart points={revenue} size={bucketSize} meta={tokenMeta} />
         )}
       </Panel>
+
+      <UpcomingChargesPanel
+        mandates={mandates}
+        plans={plans}
+        metas={metas}
+        fallbackToken={config.contracts.token}
+      />
 
       <Panel
         title={tr("Committed MRR")}
@@ -2142,6 +2054,12 @@ export default function MerchantPage() {
           value={summary?.chargeCount ?? "—"}
         />
       </div>
+
+      <PlanPerformanceTable
+        plans={plans}
+        mandates={mandates}
+        metas={metas}
+      />
 
       <ContractVersionNotice />
       <SyncLagIndicator />
@@ -2204,6 +2122,16 @@ export default function MerchantPage() {
         title={tr("Publish a plan")}
         subtitle={tr("Price and period are frozen into every mandate opened against this plan. To change them, publish a new plan.")}
       >
+        {duplicatingFrom !== null && (
+          <div className="mb-3">
+            <Notice tone="info" role="status">
+              {tr(
+                "Pre-filled from plan #{0}. Review the details and publish to create a duplicate plan.",
+                { "0": duplicatingFrom },
+              )}
+            </Notice>
+          </div>
+        )}
         <div className="flex flex-wrap items-end gap-3">
           <div className="max-[359px]:w-full max-[359px]:min-w-0 min-w-[8rem] flex-1">
             <label className="label" htmlFor="plan-token">{tr("Token")}</label>
@@ -2248,12 +2176,20 @@ export default function MerchantPage() {
               className="input"
               placeholder={tr("Pro Monthly")}
               value={name}
-              onChange={(e) => setName(e.target.value)}
-              aria-invalid={nameTooLong}
-              aria-describedby={nameTooLong ? "plan-name-error" : undefined}
+              onChange={(e) => {
+                setName(e.target.value);
+                setNameTouched(true);
+              }}
+              onBlur={() => setNameTouched(true)}
+              aria-invalid={showNameError}
+              aria-describedby={showNameError ? "plan-name-error" : undefined}
             />
-            {nameTooLong && (
-              <p id="plan-name-error" role="alert" className="mt-1 text-sm text-danger">{tr("Too long —")}{" "}{MAX_NAME_LEN}{" "}{tr("bytes maximum.")}</p>
+            {showNameError && (
+              <InlineError id="plan-name-error">
+                {nameError === "Enter a plan name."
+                  ? tr("Enter a plan name.")
+                  : `${tr("Too long —")} ${MAX_NAME_LEN} ${tr("bytes maximum.")}`}
+              </InlineError>
             )}
           </div>
           <div className="max-[359px]:w-full max-[359px]:min-w-0 min-w-[10rem] flex-1">
@@ -2338,11 +2274,31 @@ export default function MerchantPage() {
               </select>
             </div>
           )}
+          <div className="max-[359px]:w-full max-[359px]:min-w-0 min-w-[14rem] flex-1">
+            <label className="label" htmlFor="activate-at">{tr("Schedule activation (optional)")}</label>
+            <input
+              id="activate-at"
+              type="datetime-local"
+              className="input"
+              value={activateAt}
+              onChange={(e) => setActivateAt(e.target.value)}
+              disabled={busy !== null}
+            />
+            {activateAt && (() => {
+              const ms = new Date(activateAt).getTime() - Date.now();
+              const hours = Math.round(ms / 3_600_000);
+              return (
+                <p className="mt-1 text-xs text-muted">
+                  {hours > 0 ? tr("Activates in {0} hours", { "0": String(hours) }) : tr("Activation time is in the past.")}
+                </p>
+              );
+            })()}
+          </div>
           <button
             type="button"
             className="btn-primary"
             disabled={
-              busy !== null || networkMismatch || nameTooLong || !priceCheck.ok || !periodCheck.ok
+              busy !== null || networkMismatch || showNameError || !priceCheck.ok || !periodCheck.ok
             }
             onClick={() => {
               // Publish the amounts the form already parsed rather than
@@ -2351,7 +2307,7 @@ export default function MerchantPage() {
               // would throw on a click the form had just said was fine. The
               // period is the same — the button cannot be clicked with an
               // unchecked one, and this narrowing is the proof of that.
-              if (!priceCheck.ok || !periodCheck.ok) return;
+              if (!priceCheck.ok || !periodCheck.ok || showNameError) return;
               void run("create", () =>
                 payflow.createPlan(address, signXdr, {
                   token: selectedToken,
@@ -2363,11 +2319,38 @@ export default function MerchantPage() {
                   // would fail every publish.
                   ...(trialSupported ? { trial } : {}),
                 }),
-              );
+              ).then((ok) => {
+                if (ok) setDuplicatingFrom(null);
+              });
             }}
           >
             {busy === "create" ?tr("Publishing…") :tr("Publish plan")}
           </button>
+          {activateAt && (
+            <button
+              type="button"
+              className="btn-secondary"
+              disabled={
+                busy !== null || networkMismatch || showNameError || !priceCheck.ok || !periodCheck.ok
+              }
+              onClick={() => {
+                if (!priceCheck.ok || !periodCheck.ok) return;
+                const activateAtSeconds = BigInt(Math.floor(new Date(activateAt).getTime() / 1000));
+                void run("schedule", () =>
+                  payflow.schedulePlan(address, signXdr, {
+                    token: selectedToken,
+                    amount: priceCheck.stroops,
+                    period: periodCheck.seconds,
+                    name: name.trim(),
+                    activate_at: activateAtSeconds,
+                    ...(trialSupported ? { trial } : {}),
+                  }),
+                );
+              }}
+            >
+              {busy === "schedule" ? tr("Scheduling…") : tr("Schedule plan")}
+            </button>
+          )}
         </div>
 
         <p
@@ -2400,7 +2383,7 @@ export default function MerchantPage() {
           <>
             <div className="flex items-center gap-2">
               <Link
-                href={`/m/?address=${address}`}
+                href={routes.merchantPublic(address)}
                 className="btn-ghost whitespace-nowrap"
                 onClick={() => {
                   try {
@@ -2412,6 +2395,14 @@ export default function MerchantPage() {
               >{tr("Public page")}</Link>
               <CopyButton value={publicUrl} label={tr("public page link")} />
             </div>
+            <button
+              type="button"
+              className="btn-ghost whitespace-nowrap"
+              disabled={exportingPlans || plans === null || plans.length === 0 || networkMismatch}
+              onClick={() => exportPlansCsv()}
+            >
+              {exportingPlans ? tr("Exporting…") : tr("Export plans")}
+            </button>
             {(plans ?? []).some((p) => p.active) && !busy && !networkMismatch && deactivateAllProgress === null && (
               <button
                 type="button"
@@ -2558,6 +2549,7 @@ export default function MerchantPage() {
               // show misleading zeros.
               const hasRevenue = stats?.total_collected !== undefined;
               const openCount = countOpenMandates(p.id, mandates, stats?.subscriber_count);
+              const subscriberCountLoading = mandates === null || statsLoading;
               const usdEstimate =
                 meta.symbol === "XLM" && xlmPrice
                   ? formatUsdString(formatUsdEstimate(p.amount, xlmPrice.price, xlmPrice.decimals, meta.decimals))
@@ -2583,7 +2575,7 @@ export default function MerchantPage() {
                 >
                   <div>
                     <div className="flex items-center gap-2">
-                      <span className="font-medium">{p.name ||tr("Plan #{0}", { "0": p.id })}</span>
+                      <span id={`plan-card-name-${p.id}`} className="font-medium">{p.name ||tr("Plan #{0}", { "0": p.id })}</span>
                       <Badge status={p.active ? "Active" : "Paused"} />
                       {trialBadge(p) && (
                         <span className="rounded-full bg-accent/15 px-2 py-0.5 text-xs font-medium text-accent">
@@ -2663,6 +2655,13 @@ export default function MerchantPage() {
                     <button
                       type="button"
                       className="btn-ghost text-xs"
+                      disabled={busy !== null}
+                      aria-describedby={`plan-card-name-${p.id}`}
+                      onClick={() => duplicatePlan(p)}
+                    >{tr("Duplicate")}</button>
+                    <button
+                      type="button"
+                      className="btn-ghost text-xs"
                       onClick={() => setEmbedFor(embedFor === p.id ? null : p.id)}
                       aria-expanded={embedFor === p.id}
                       aria-controls={`plan-embed-${p.id}`}
@@ -2708,11 +2707,17 @@ export default function MerchantPage() {
                       danger
                       error={error ?? undefined}
                     >
-                      <p className="text-sm text-muted">{tr("This plan has")}{" "}
-                        <strong className="text-foreground font-semibold">
-                          {openCount === 1 ?tr("1 open subscription") :tr("{0} open subscriptions", { "0": openCount })}
-                        </strong>{tr(". Existing subscribers will continue to be billed on schedule until their subscriptions are individually ended or cancelled. New subscribers will no longer be able to subscribe to this plan.")}
-                      </p>
+                      {subscriberCountLoading ? (
+                        <p role="status" className="text-sm text-muted">
+                          {tr("Loading subscriber count…")}
+                        </p>
+                      ) : (
+                        <p className="text-sm text-muted">{tr("This plan has")}{" "}
+                          <strong className="text-foreground font-semibold">
+                            {openCount === 1 ?tr("1 open subscription") :tr("{0} open subscriptions", { "0": openCount })}
+                          </strong>{tr(". Existing subscribers will continue to be billed on schedule until their subscriptions are individually ended or cancelled. New subscribers will no longer be able to subscribe to this plan.")}
+                        </p>
+                      )}
                     </ConfirmDialog>
                   )}
                   {renameFor === p.id && (() => {
@@ -2888,6 +2893,22 @@ export default function MerchantPage() {
                 {monthlyExporting ? tr("Exporting…") : tr("Download monthly revenue summary")}
               </button>
             )}
+            {subscribersTab === "all" && (
+              <button
+                type="button"
+                className="btn-ghost mono text-sm"
+                disabled={
+                  exportingActiveMandates ||
+                  !(mandates ?? []).some((m) => m.status === "Active") ||
+                  networkMismatch
+                }
+                onClick={() => exportActiveMandatesCsv()}
+              >
+                {exportingActiveMandates
+                  ? tr("Exporting…")
+                  : tr("Export active mandates")}
+              </button>
+            )}
           </div>
         }
       >
@@ -3039,7 +3060,7 @@ export default function MerchantPage() {
                           aria-label={tr("Select subscription #{0} for export", { "0": m.id })}
                         />
                         <Link
-                          href={`/mandates/?id=${m.id}`}
+                          href={routes.mandate(m.id)}
                           className="font-medium hover:underline text-soft focus:outline-none focus:ring-1 focus:ring-accent rounded"
                         >
                           #{m.id}
@@ -3322,8 +3343,14 @@ export default function MerchantPage() {
           ) : unpaidMandates.length === 0 ? (
             <Empty title={tr("All subscribers are funded")}>{tr("Every active mandate due for charging has sufficient vault balance. Subscribers with insufficient funds will appear here.")}</Empty>
           ) : (
-            <div className="space-y-3">
-              {unpaidMandates.map((unpaid) => {
+            <VirtualList
+              items={unpaidMandates}
+              threshold={100}
+              itemHeight={180}
+              keyExtractor={(unpaid) => unpaid.mandate.id}
+              listAriaLabel="Unpaid subscribers"
+              className="space-y-3"
+              renderItem={(unpaid) => {
                 const m = unpaid.mandate;
                 const meta = metaFor(metas, m.token ?? config.contracts.token);
                 const badge = discountBadge(m);
@@ -3350,7 +3377,7 @@ export default function MerchantPage() {
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-2">
                           <Link
-                            href={`/mandates/?id=${m.id}`}
+                            href={routes.mandate(m.id)}
                             className="font-medium hover:underline text-soft focus:outline-none focus:ring-1 focus:ring-accent rounded"
                           >
                             #{m.id}
@@ -3383,8 +3410,8 @@ export default function MerchantPage() {
                     </div>
                   </div>
                 );
-              })}
-            </div>
+              }}
+            />
           )}
         </div>
       </Panel>

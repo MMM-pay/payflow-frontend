@@ -1,6 +1,7 @@
 // `/base` is the SDK without the RPC client or transaction builder: StrKey is
 // a self-contained checksum helper, so importing it must not cost a bundle.
 import { StrKey } from "@stellar/stellar-sdk/base";
+import { routes } from "./routes";
 
 /**
  * One place the header search can take the user. `label` is a catalog key
@@ -29,6 +30,12 @@ export function parseQuery(raw: string): ParsedQuery {
   const q = raw.trim();
   if (!q) return { kind: "empty" };
   if (StrKey.isValidEd25519PublicKey(q)) return { kind: "address", address: q };
+  if (StrKey.isValidMed25519PublicKey(q)) {
+    // A muxed address is a base account plus an id; pages key on the base
+    // account because contracts only understand `G…`.
+    const raw = StrKey.decodeMed25519PublicKey(q);
+    return { kind: "address", address: StrKey.encodeEd25519PublicKey(raw.subarray(0, 32)) };
+  }
   const id = /^#?(\d{1,15})$/.exec(q);
   if (id) {
     const n = Number(id[1]);
@@ -46,14 +53,14 @@ export function directTargets(query: ParsedQuery): SearchTarget[] {
   switch (query.kind) {
     case "address":
       return [
-        { label: "Merchant page", href: `/m/?address=${query.address}` },
-        { label: "Subscriptions of this account", href: `/account/?address=${query.address}` },
+        { label: "Merchant page", href: routes.merchantPublic(query.address) },
+        { label: "Subscriptions of this account", href: routes.account(query.address) },
       ];
     case "id": {
       const id = String(query.id);
       return [
-        { label: "Mandate #{id}", values: { id }, href: `/mandates/?id=${id}` },
-        { label: "Plan #{id}", values: { id }, href: `/plans/${id}` },
+        { label: "Mandate #{id}", values: { id }, href: routes.mandate(id) },
+        { label: "Plan #{id}", values: { id }, href: routes.plan(id) },
       ];
     }
     default:
@@ -74,6 +81,6 @@ export function planTargets(
     .map((p) => ({
       label: "{name} (plan #{id})",
       values: { name: p.name, id: String(p.id) },
-      href: `/plans/${p.id}`,
+      href: routes.plan(p.id),
     }));
 }

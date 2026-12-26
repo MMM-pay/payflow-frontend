@@ -70,7 +70,7 @@ const nextConfig = {
   experimental: {
     // Inline critical CSS for the initial viewport into <head> so the page
     // renders without an unstyled flash on slow connections (issue #537).
-    // Requires the `critters` dev dependency.
+    // Requires the `beasties` dev dependency (Next 16's CSS inliner).
     optimizeCss: true,
   },
   basePath,

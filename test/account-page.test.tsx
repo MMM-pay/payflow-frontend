@@ -109,7 +109,7 @@ vi.mock("@/lib/chain", async (importOriginal) => {
 });
 // Merchant names come from Horizon + stellar.toml; the page must render
 // without either, so the resolver is pinned to "no name published".
-vi.mock("@/lib/toml", () => ({ useOrgName: () => null }));
+vi.mock("@/lib/toml", () => ({ useOrgName: () => null, useOrgMeta: () => ({ name: null, url: null, urlText: null }) }));
 
 // Pinned so the page has a token contract to ask about. Without it the token
 // id is "" in tests and every amount falls back to native XLM.
@@ -414,7 +414,9 @@ describe("AccountPage", () => {
     render(<AccountPage />);
 
     // Wait for the balance to arrive.
-    await screen.findByLabelText("5 XLM");
+    // The balance renders in more than one place when the account has no
+    // mandates, so assert that it arrived rather than that it is unique.
+    await screen.findAllByLabelText("5 XLM");
 
     // The aria-live region must be empty after the first value arrives: the
     // initial load is intentionally silent so it does not interrupt users who
@@ -437,25 +439,59 @@ describe("AccountPage", () => {
     act(() => { resolveBalance(50_000_000n); });
 
     // Initial load is silent.
-    await screen.findByLabelText("5 XLM");
+    // The balance renders in more than one place when the account has no
+    // mandates, so assert that it arrived rather than that it is unique.
+    await screen.findAllByLabelText("5 XLM");
     const liveRegion = document.querySelector("[role=status][aria-live=polite]");
     expect(liveRegion!.textContent).toBe("");
 
-    // A second load (simulates deposit/withdrawal) triggers the announcement.
+    // A deposit reloads the balance, which is the change the region announces.
+    // The button only acts on a valid amount, and the reload only runs once
+    // the deposit resolves, so both have to be set up for the second load.
     payflowMock.vaultBalance.mockResolvedValue(30_000_000n);
-    const depositButton = screen.getByRole("button", { name: "Deposit" });
-    // Trigger the reload path by firing the page's load function indirectly.
-    // The live region is wired to the balance state, so simulating a fresh
-    // balance via a direct act on payflowMock is enough.
-    await act(async () => {
-      payflowMock.vaultBalance.mockResolvedValue(30_000_000n);
-      // Find and click the Deposit button to trigger a reload of balance.
-      fireEvent.click(depositButton);
+    payflowMock.deposit.mockResolvedValue("deposit-tx-hash-abc");
+    fireEvent.change(screen.getByLabelText("Amount (XLM)"), {
+      target: { value: "2" },
     });
+    fireEvent.click(screen.getByRole("button", { name: "Deposit" }));
     // After the reload the live region should contain the updated balance text.
     await waitFor(() => {
       expect(liveRegion!.textContent).toMatch(/Vault balance updated to/i);
     }, { timeout: 3000 });
+  });
+
+  it("vault balance reflects deposit after on-chain confirmation (#539)", async () => {
+    // Before deposit: balance is 5 XLM (50_000_000 stroops).
+    payflowMock.vaultBalance
+      .mockResolvedValueOnce(50_000_000n)
+      // After deposit of 2 XLM the contract returns the new balance 70_000_000.
+      .mockResolvedValue(70_000_000n);
+    apiMock.mandatesOf.mockResolvedValue({ mandates: [mandate()] });
+    // deposit() resolves with a tx hash, triggering run() → load() → vaultBalance.
+    payflowMock.deposit.mockResolvedValue("deposit-tx-hash-abc");
+
+    render(<AccountPage />);
+
+    // Initial balance renders.
+    expect(await screen.findByLabelText("5 XLM")).toBeTruthy();
+
+    // Enter a valid deposit amount and click Deposit.
+    const input = screen.getByLabelText("Amount (XLM)");
+    fireEvent.change(input, { target: { value: "2" } });
+    const depositBtn = screen.getByRole("button", { name: "Deposit" });
+    fireEvent.click(depositBtn);
+
+    // After the transaction confirms (deposit mock resolves), load() re-fetches
+    // and vaultBalance returns the incremented balance.
+    expect(await screen.findByLabelText("7 XLM")).toBeTruthy();
+    expect(payflowMock.deposit).toHaveBeenCalledWith(
+      SUBSCRIBER,
+      expect.any(Function),
+      expect.any(String),
+      20_000_000n, // 2 XLM in stroops
+    );
+    // vaultBalance must be called at least twice: initial load + after deposit.
+    expect(payflowMock.vaultBalance.mock.calls.length).toBeGreaterThanOrEqual(2);
   });
 
   it("labels and scales amounts with the token's own metadata", async () => {
@@ -692,6 +728,40 @@ describe("AccountPage pause until", () => {
           expect.any(Function),
           expect.any(String),
           5_000_000n,
+        ),
+      );
+    });
+
+    it("extends coverage by a chosen number of periods (#291)", async () => {
+      payflowMock.vaultBalance.mockResolvedValue(5_000_000n);
+      payflowMock.deposit.mockResolvedValue("c0ffee");
+      apiMock.mandatesOf.mockResolvedValue({
+        mandates: [
+          mandate({
+            next_charge: 1_700_000_000,
+            period: 2_592_000,
+            amount: "10000000",
+          }),
+        ],
+      });
+
+      render(<AccountPage />);
+      fireEvent.click(await screen.findByRole("button", { name: "Extend coverage" }));
+
+      const panel = document.getElementById("topup-panel-7")!;
+      expect(within(panel).getByText("Extend coverage by whole periods")).toBeTruthy();
+      expect((within(panel).getByLabelText("Periods") as HTMLInputElement).value).toBe("3");
+
+      fireEvent.change(within(panel).getByLabelText("Periods"), { target: { value: "2" } });
+      expect((within(panel).getByLabelText("Amount (XLM)") as HTMLInputElement).value).toBe("2");
+      fireEvent.click(within(panel).getByRole("button", { name: "Deposit" }));
+
+      await waitFor(() =>
+        expect(payflowMock.deposit).toHaveBeenCalledWith(
+          SUBSCRIBER,
+          expect.any(Function),
+          expect.any(String),
+          20_000_000n,
         ),
       );
     });

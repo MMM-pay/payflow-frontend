@@ -20,11 +20,15 @@ import { formatDate } from "./format";
 
 export type BucketSize = "day" | "week";
 
+export type RevenueRange = "7d" | "30d" | "90d" | "all";
+
+export const REVENUE_RANGES: readonly RevenueRange[] = ["7d", "30d", "90d", "all"];
+
 const DAY = 86_400;
 const WEEK = 7 * DAY;
 
 /** One bucket as the API is expected to serve it. Every field is optional. */
-export interface ApiRevenueBucket {
+interface ApiRevenueBucket {
   /** ISO date (YYYY-MM-DD) or unix seconds marking the bucket's start. */
   bucket?: string | number;
   /** Accepted alias for `bucket`. */
@@ -37,7 +41,7 @@ export interface ApiRevenueBucket {
   net?: string;
 }
 
-export interface ApiRevenue {
+interface ApiRevenue {
   merchant?: string;
   bucket?: string;
   from?: number;
@@ -108,6 +112,20 @@ export function parseRevenue(body: unknown): RevenuePoint[] | null {
 
   points.sort((a, b) => a.start - b.start);
   return points;
+}
+
+/** The number of days a range covers, or null for all time. */
+export function rangeDays(range: RevenueRange): number | null {
+  if (range === "7d") return 7;
+  if (range === "30d") return 30;
+  if (range === "90d") return 90;
+  return null;
+}
+
+/** The earliest unix second a range includes, or undefined for all time. */
+export function rangeFrom(range: RevenueRange, now: number): number | undefined {
+  const days = rangeDays(range);
+  return days === null ? undefined : now - days * DAY;
 }
 
 /** The size of one bucket in seconds. */
@@ -223,13 +241,6 @@ function round(n: number): number {
 export function formatBucketLabel(start: number): string {
   const full = formatDate(start);
   return full.split(" ").slice(0, 2).join(" ");
-}
-
-/** The `title` for a bucket cell: names the week explicitly where it matters. */
-export function bucketTitle(start: number, size: BucketSize): string {
-  return size === "week"
-    ? `Week of ${formatDate(start)}`
-    : `${formatDate(start)}`;
 }
 
 /**
