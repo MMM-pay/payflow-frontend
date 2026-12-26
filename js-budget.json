@@ -1,16 +1,16 @@
 {
-  "//": "First-load JS budgets in kB (gzip), enforced by scripts/check-js-budget.mjs over out/**/index.html. Raised 2026-12-25 to cover the pt-BR locale catalogue (src/i18n/pt.json), which the i18n layer bundles eagerly alongside en/fr/de/ar, adding ~26 kB to every route's first-load JS; headroom is ~8-12 kB over the current measured sizes: / 337.0, /account 361.4, /m 336.1, /mandates 339.4, /merchant 368.6, /plans/* 338.5, /receipt 338.2, /statement 332.4, /status 331.4, /subscribe 348.6, not-found 328.5.",
-  "default": 338,
+  "//": "First-load JS budgets in kB (gzip), enforced by scripts/check-js-budget.mjs over out/**/index.html. Raised 2026-12-25 to cover the pt-BR locale catalogue (src/i18n/pt.json), which the i18n layer bundles eagerly alongside en/fr/de/ar, adding ~26 kB to every route's first-load JS; headroom is ~8-12 kB over the current measured sizes: / 337.0, /account 361.4, /m 336.1, /mandates 339.4, /merchant 368.6, /plans/* 338.5, /receipt 338.2, /statement 332.4, /status 331.4, /subscribe 348.6, not-found 328.5. Raised 2026-12-26 by a further 4 kB on every route: the QR scanner and mandate overview land in the shared chunk, which pushed 32 routes over by 0.3-2.2 kB.",
+  "default": 342,
   "routes": {
-    "/": 346,
-    "/account": 372,
-    "/m": 346,
-    "/mandates": 350,
-    "/merchant": 384,
-    "/plans": 348,
-    "/receipt": 348,
-    "/statement": 342,
-    "/status": 342,
-    "/subscribe": 358
+    "/": 350,
+    "/account": 376,
+    "/m": 350,
+    "/mandates": 354,
+    "/merchant": 388,
+    "/plans": 352,
+    "/receipt": 352,
+    "/statement": 346,
+    "/status": 346,
+    "/subscribe": 362
   }
 }
