@@ -41,6 +41,7 @@ import { ContractVersionNotice } from "@/components/ContractVersionNotice";
 import { DepositCoverageInput } from "@/components/DepositCoverageInput";
 import { LoadingButton } from "@/components/LoadingButton";
 import { Money } from "@/components/Money";
+import { PayoutAddress } from "@/components/PayoutAddress";
 import { routes } from "@/lib/routes";
 
 /** Remaining seats in words, without inventing a count the source cannot provide. */
@@ -930,6 +931,10 @@ function SubscribeInner() {
                       <div className="flex items-center justify-between gap-2 text-sm">
                         <span className="text-muted">{tr("Merchant")}</span>
                         <MerchantAccount value={plan.merchant} />
+                      </div>
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+                        <span className="text-muted">{tr("Payout address")}</span>
+                        <PayoutAddress value={plan.merchant} />
                       </div>
 
                       <div>

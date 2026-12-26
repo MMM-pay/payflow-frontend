@@ -407,6 +407,59 @@ describe("AccountPage", () => {
     ).toBe(true);
   });
 
+  it("does not announce vault balance on initial page load (issue #533)", async () => {
+    payflowMock.vaultBalance.mockResolvedValue(50_000_000n);
+    apiMock.mandatesOf.mockResolvedValue({ mandates: [] });
+
+    render(<AccountPage />);
+
+    // Wait for the balance to arrive.
+    // The balance renders in more than one place when the account has no
+    // mandates, so assert that it arrived rather than that it is unique.
+    await screen.findAllByLabelText("5 XLM");
+
+    // The aria-live region must be empty after the first value arrives: the
+    // initial load is intentionally silent so it does not interrupt users who
+    // land on the page.
+    const liveRegion = document.querySelector("[role=status][aria-live=polite]");
+    expect(liveRegion).toBeTruthy();
+    expect(liveRegion!.textContent).toBe("");
+  });
+
+  it("announces vault balance changes to screen readers after the initial load (issue #533)", async () => {
+    // First load resolves the balance.
+    let resolveBalance!: (v: bigint) => void;
+    payflowMock.vaultBalance.mockReturnValueOnce(
+      new Promise<bigint>((r) => { resolveBalance = r; }),
+    );
+    payflowMock.vaultBalance.mockResolvedValue(30_000_000n);
+    apiMock.mandatesOf.mockResolvedValue({ mandates: [] });
+
+    render(<AccountPage />);
+    act(() => { resolveBalance(50_000_000n); });
+
+    // Initial load is silent.
+    // The balance renders in more than one place when the account has no
+    // mandates, so assert that it arrived rather than that it is unique.
+    await screen.findAllByLabelText("5 XLM");
+    const liveRegion = document.querySelector("[role=status][aria-live=polite]");
+    expect(liveRegion!.textContent).toBe("");
+
+    // A deposit reloads the balance, which is the change the region announces.
+    // The button only acts on a valid amount, and the reload only runs once
+    // the deposit resolves, so both have to be set up for the second load.
+    payflowMock.vaultBalance.mockResolvedValue(30_000_000n);
+    payflowMock.deposit.mockResolvedValue("deposit-tx-hash-abc");
+    fireEvent.change(screen.getByLabelText("Amount (XLM)"), {
+      target: { value: "2" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Deposit" }));
+    // After the reload the live region should contain the updated balance text.
+    await waitFor(() => {
+      expect(liveRegion!.textContent).toMatch(/Vault balance updated to/i);
+    }, { timeout: 3000 });
+  });
+
   it("vault balance reflects deposit after on-chain confirmation (#539)", async () => {
     // Before deposit: balance is 5 XLM (50_000_000 stroops).
     payflowMock.vaultBalance

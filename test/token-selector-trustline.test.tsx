@@ -135,7 +135,9 @@ describe("Multi-token plans & trustline prompt (#31)", () => {
   it("merchant can select USDC from the token dropdown and publish a USDC plan", async () => {
     render(<MerchantPage />);
 
-    const tokenSelect = (await screen.findByLabelText(/Token/i)) as HTMLSelectElement;
+    // Exact label, not /Token/i: the dashboard also names a "Revenue by token
+    // table" region, which a loose match would pick up as well.
+    const tokenSelect = (await screen.findByLabelText("Token")) as HTMLSelectElement;
     expect(tokenSelect).toBeTruthy();
 
     // Select USDC

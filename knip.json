@@ -15,6 +15,9 @@
     "scripts/**/*.{mjs,ts}",
     "embed/**/*.{js,mjs}"
   ],
+  "ignoreDependencies": [
+    "beasties"
+  ],
   "ignore": [
     ".next/**",
     "out/**",
