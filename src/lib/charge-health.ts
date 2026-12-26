@@ -1,7 +1,7 @@
 import type { ApiChargeAttempt } from "./api";
 
 /** How many failed attempts in a row a mandate needs to be flagged at risk. */
-export const REPEATED_FAILURE_THRESHOLD = 2;
+const REPEATED_FAILURE_THRESHOLD = 2;
 
 export interface MandateRisk {
   mandateId: number;
