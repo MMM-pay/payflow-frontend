@@ -147,6 +147,11 @@ const WebhookDeliveryHistory = dynamic(
   { ssr: false, loading: () => <WebhookHistorySkeleton /> },
 );
 
+const PlanAuditLog = dynamic(
+  () => import("@/components/PlanAuditLogTable").then((module) => module.PlanAuditLogTable),
+  { ssr: false, loading: () => <SkeletonRows rows={2} label="Loading audit log" /> },
+);
+
 const MrrTrendChart = dynamic(
   () => import("@/components/MrrTrendChart").then((module) => module.MrrTrendChart),
   { ssr: false, loading: () => <MrrTrendSkeleton /> },
@@ -3649,6 +3654,13 @@ export default function MerchantPage() {
       </Panel>
 
       <WebhooksPanel key={`webhooks:${address}`} merchant={address} apiConfigured={api.isConfigured()} />
+
+      <PlanAuditLog
+        key={`audit:${address}`}
+        merchant={address}
+        apiConfigured={api.isConfigured()}
+        availablePlanIds={(plans ?? []).map((p) => p.id)}
+      />
 
       {confirmDeactivateAll && (
         <ConfirmDialog

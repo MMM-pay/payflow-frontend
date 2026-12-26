@@ -5,8 +5,8 @@ import { useI18n } from "@/i18n/provider";
 import { notFound } from "next/navigation";
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { api, type ApiPlan } from "@/lib/api";
-import { chainMandatesFor, chainPlans, type PlanCharge } from "@/lib/chain";
+import { api, type ApiMandate, type ApiPlan } from "@/lib/api";
+import { chainMandatesFor, chainPlans, planChargeRow, type PlanCharge } from "@/lib/chain";
 import { takePlanDetail } from "@/lib/plan-prefetch";
 import { planAvailability } from "@/lib/availability";
 import { checkChargeLimit, subscribeReadiness } from "@/lib/subscribe-confirmation";
@@ -345,6 +345,7 @@ export function PlanPageClient({ planId }: PlanPageClientProps) {
                   <th scope="col" className="text-muted text-right text-end">{tr("Fee")}</th>
                   <th scope="col" className="text-muted text-right text-end">{tr("Net")}</th>
                   <th scope="col" className="text-muted text-start">{tr("Tx hash")}</th>
+                  <th scope="col" className="text-muted text-end"><span className="sr-only">{tr("Receipt")}</span></th>
                 </tr>
               </thead>
               <tbody>
@@ -359,6 +360,32 @@ export function PlanPageClient({ planId }: PlanPageClientProps) {
                     <td className="py-2 text-right text-end font-mono tabular-nums">{c.net}{" "}{tokenMeta.symbol}</td>
                     <td className="py-2">
                       <TxLink hash={c.txHash} />
+                    </td>
+                    <td className="py-2 text-right text-end">
+                      <button
+                        type="button"
+                        className="btn-ghost text-xs"
+                        onClick={() => void import("@/lib/receipt").then(({ downloadReceipt }) => downloadReceipt({
+                          txHash: c.txHash,
+                          mandateId: Number(c.mandateId),
+                          date: new Date(c.ledger * 1000).toISOString(),
+                          timestamp: c.ledger * 1000,
+                          subscriber: c.subscriber,
+                          merchant: plan.merchant,
+                          gross: BigInt(Math.round(Number(c.amount) * 10**tokenMeta.decimals)),
+                          fee: BigInt(Math.round(Number(c.fee) * 10**tokenMeta.decimals)),
+                          net: BigInt(Math.round(Number(c.net) * 10**tokenMeta.decimals)),
+                          tokenMeta,
+                          chargeNumber: null,
+                          totalCharges: null,
+                          ledger: c.ledger,
+                          period: plan.period,
+                          planId: plan.id,
+                          source: "api"
+                        }))}
+                      >
+                        {tr("Download receipt")}
+                      </button>
                     </td>
                   </tr>
                 ))}

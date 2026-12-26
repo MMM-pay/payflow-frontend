@@ -33,7 +33,7 @@ export function SubscribeCardFlow({
   const [loadingMandates, setLoadingMandates] = useState(false);
   const [cancelledMandate, setCancelledMandate] = useState<ApiMandate | null>(null);
   const [lastAmount, setLastAmount] = useState<bigint | null>(null);
-  const [maxCharges, setMaxCharges] = useState("");
+  const [maxCharges, setMaxCharges] = useState(() => getSubscribeDraft(plan.id)?.depositAmount ?? "");
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -47,6 +47,17 @@ export function SubscribeCardFlow({
   useEffect(() => {
     walletState.current = { address, networkMismatch };
   }, [address, networkMismatch]);
+
+  // Keep what the subscriber typed across a reload or a trip to the wallet
+  // (#502). Session storage, not local storage: the draft belongs to this tab
+  // and should not outlive it.
+  useEffect(() => {
+    if (maxCharges) {
+      saveSubscribeDraft({ planId: plan.id, depositAmount: maxCharges, referralCode: "" });
+    } else {
+      clearSubscribeDraft(plan.id);
+    }
+  }, [plan.id, maxCharges]);
 
   const checkCancelledMandate = useCallback(async () => {
     if (!address) {
@@ -148,6 +159,7 @@ export function SubscribeCardFlow({
       );
       progress.succeed();
       setDone(tx);
+      clearSubscribeDraft(plan.id);
       setRejectedAmount(null);
       await checkCancelledMandate();
     } catch (err) {
@@ -233,6 +245,58 @@ export function SubscribeCardFlow({
     </div>
   );
 }
+/**
+ * A subscriber's unsent plan terms, kept per tab so a reload or a trip to the
+ * wallet does not lose what they typed (#502).
+ */
+const SESSION_STORAGE_KEY_PREFIX = "payflow_subscribe_draft_";
+
+export interface SubscribeDraft {
+  planId: number;
+  depositAmount: string;
+  referralCode: string;
+}
+
+export function getSubscribeDraft(planId: number): SubscribeDraft | null {
+  if (typeof sessionStorage === "undefined") return null;
+  try {
+    const raw = sessionStorage.getItem(`${SESSION_STORAGE_KEY_PREFIX}${planId}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<SubscribeDraft>;
+    return {
+      planId,
+      depositAmount: typeof parsed.depositAmount === "string" ? parsed.depositAmount : "",
+      referralCode: typeof parsed.referralCode === "string" ? parsed.referralCode : "",
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function saveSubscribeDraft(draft: SubscribeDraft): void {
+  if (typeof sessionStorage === "undefined") return;
+  try {
+    sessionStorage.setItem(
+      `${SESSION_STORAGE_KEY_PREFIX}${draft.planId}`,
+      JSON.stringify({
+        depositAmount: draft.depositAmount,
+        referralCode: draft.referralCode,
+      }),
+    );
+  } catch {
+    // Storage can be full or blocked; a lost draft must never break subscribing.
+  }
+}
+
+export function clearSubscribeDraft(planId: number): void {
+  if (typeof sessionStorage === "undefined") return;
+  try {
+    sessionStorage.removeItem(`${SESSION_STORAGE_KEY_PREFIX}${planId}`);
+  } catch {
+    // As above: ignore storage failures.
+  }
+}
+
 interface SubscribeCardFlowProps {
   plans: ApiPlan[];
   onSubscribe: (plan: ApiPlan, maxCharges: string) => void;
