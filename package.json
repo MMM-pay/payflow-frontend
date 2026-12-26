@@ -32,7 +32,7 @@
   },
   "devDependencies": {
     "@playwright/test": "^1.66.1",
-    "@storybook/addon-docs": "^10.6.7",
+    "@storybook/addon-docs": "^11.1.0",
     "@storybook/nextjs-vite": "^10.6.7",
     "@tailwindcss/postcss": "^4.3.5",
     "@testing-library/dom": "^10.4.2",
