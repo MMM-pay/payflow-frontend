@@ -10,6 +10,7 @@ import { useSearchParams } from "next/navigation";
 import { api, type ApiPlan } from "@/lib/api";
 import { chainPlans } from "@/lib/chain";
 import { config } from "@/lib/config";
+import { allowsHoverPrefetch, prefetchPlanDetail } from "@/lib/plan-prefetch";
 // The SDK-backed contract module loads on demand, so the Stellar SDK
 // stays out of this route's first-load bundle.
 import { payflow } from "@/lib/lazy-payflow";
@@ -40,6 +41,7 @@ import { ContractVersionNotice } from "@/components/ContractVersionNotice";
 import { DepositCoverageInput } from "@/components/DepositCoverageInput";
 import { LoadingButton } from "@/components/LoadingButton";
 import { Money } from "@/components/Money";
+import { PayoutAddress } from "@/components/PayoutAddress";
 import { routes } from "@/lib/routes";
 
 /** Remaining seats in words, without inventing a count the source cannot provide. */
@@ -182,6 +184,10 @@ function SubscribeInner() {
   const router = usePrefetchRouter();
   const prefetchPlan = useCallback(
     (planId: number) => {
+      // Touch-first screens never hover; do not spend RPC or API requests on a
+      // pointer event that only means the user tapped a card.
+      if (!allowsHoverPrefetch()) return;
+      prefetchPlanDetail(planId);
       try {
         if (router && typeof router.prefetch === "function") {
           router.prefetch(routes.subscribe(planId));
@@ -199,6 +205,8 @@ function SubscribeInner() {
   const periodParam = (searchParams?.get("period") as PlanPeriodOption) || "all";
   const queryParam = searchParams?.get("q") ?? "";
   const tokenParam = searchParams?.get("token") ?? "all";
+  // ?ref=<address> applies a referral to the subscription if the plan supports it.
+  const referralParam = searchParams?.get("ref") ?? null;
 
   const [sort, setSort] = useState<PlanSortOption>(sortParam);
   const [period, setPeriod] = useState<PlanPeriodOption>(periodParam);
@@ -534,6 +542,7 @@ function SubscribeInner() {
         },
         plan.id,
         limit,
+        referralParam ?? undefined,
       );
       setDoneTrial(
         trialSeconds(plan) > 0
@@ -923,6 +932,10 @@ function SubscribeInner() {
                         <span className="text-muted">{tr("Merchant")}</span>
                         <MerchantAccount value={plan.merchant} />
                       </div>
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+                        <span className="text-muted">{tr("Payout address")}</span>
+                        <PayoutAddress value={plan.merchant} />
+                      </div>
 
                       <div>
                         <label className="label" htmlFor={`limit-${plan.id}`}>{tr("Charge limit (0 = open-ended)")}</label>
@@ -972,6 +985,8 @@ function SubscribeInner() {
                                 planAmount={plan.amount}
                                 decimals={meta.decimals}
                                 symbol={meta.symbol}
+                                periodSeconds={plan.period}
+                                feeBps={feeBps}
                                 busy={depositBusy === plan.id}
                                 disabled={depositBusy !== null || !address || networkMismatch}
                                 onDeposit={(amount) => depositFor(plan, amount)}
@@ -984,7 +999,7 @@ function SubscribeInner() {
                               loading={busy === plan.id}
                               loadingText={tr("Confirming…")}
                               disabled={
-                                busy !== null || !address || networkMismatch || availability.reason !== null
+                                busy !== null || networkMismatch || availability.reason !== null
                               }
                               aria-describedby={availability.reason ? `availability-${plan.id}` : undefined}
                               onClick={(e) => {
@@ -1074,11 +1089,29 @@ function SubscribeInner() {
               <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
                 <dt className="text-muted">{tr("First charge")}</dt>
                 <dd>
-                  {confirmation.firstChargeDueNow
-                    ? tr("Due now")
-                    : `${formatDate(confirmation.firstChargeAt)} (${formatWhen(confirmation.firstChargeAt)})`}
+                  <span>
+                    {confirmation.firstChargeDueNow
+                      ? tr("Due now")
+                      : `${formatDate(confirmation.firstChargeAt)} (${formatWhen(confirmation.firstChargeAt)})`}
+                  </span>
+                  <span className="ms-2 text-muted">
+                    · {formatAmount(confirmation.firstChargeAmount, pendingMeta)}
+                  </span>
                 </dd>
               </div>
+              {confirmation.nextChargeAt !== null && confirmation.nextChargeAmount !== null && (
+                <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+                  <dt className="text-muted">{tr("Next charge")}</dt>
+                  <dd>
+                    <time dateTime={new Date(confirmation.nextChargeAt * 1000).toISOString()}>
+                      {formatDate(confirmation.nextChargeAt)} ({formatWhen(confirmation.nextChargeAt)})
+                    </time>
+                    <span className="ms-2 text-muted">
+                      · {formatAmount(confirmation.nextChargeAmount, pendingMeta)}
+                    </span>
+                  </dd>
+                </div>
+              )}
               {confirmation.lastChargeAt !== null && (
                 <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
                   <dt className="text-muted">{tr("Final charge")}</dt>
@@ -1096,6 +1129,12 @@ function SubscribeInner() {
                   ? tr("This cap ends the mandate automatically: its only charge is due {0} ({1}). Once that charge settles, no further charges are taken and the mandate completes — there is nothing left to cancel.", { "0": formatDate(confirmation.lastChargeAt), "1": formatWhen(confirmation.lastChargeAt) })
                   : tr("This cap ends the mandate automatically: the final charge is number {0} of the {1} authorised in total, due {2} ({3}). After it settles, no further charges are taken and the mandate completes. Cancel from your account page before then to stop it sooner.", { "0": confirmation.limit, "1": formatAmount(confirmation.totalCommitment, pendingMeta), "2": formatDate(confirmation.lastChargeAt), "3": formatWhen(confirmation.lastChargeAt) })}
               </p>
+            )}
+            {referralParam && (
+              <div className="mt-2 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+                <dt className="text-muted">{tr("Referred by")}</dt>
+                <dd className="mono truncate text-sm">{referralParam}</dd>
+              </div>
             )}
             {confirmation.fee === null && !feeLoading && (
               <p className="mt-3 text-xs text-muted">

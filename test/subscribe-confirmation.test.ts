@@ -110,6 +110,31 @@ describe("confirmationFor: charge timing and cap", () => {
     expect(result.lastChargeAt).toBe(NOW);
     expect(result.totalCommitment).toBe(300n);
   });
+
+  it("derives the first and next charge dates and amounts", () => {
+    const result = summary();
+    expect(result.firstChargeAmount).toBe(50_000_000n);
+    expect(result.nextChargeAt).toBe(NOW + 2_592_000);
+    expect(result.nextChargeAmount).toBe(50_000_000n);
+  });
+
+  it("puts the next charge after a trial and hides it for a one-charge cap", () => {
+    const trial = summary({ plan: { ...PLAN, trial: 86_400 } });
+    expect(trial.nextChargeAt).toBe(NOW + 86_400 + 2_592_000);
+
+    const single = summary({ limit: 1 });
+    expect(single.nextChargeAt).toBeNull();
+    expect(single.nextChargeAmount).toBeNull();
+
+    const two = summary({ limit: 2 });
+    expect(two.nextChargeAt).toBe(NOW + 2_592_000);
+  });
+
+  it("has no next charge when the period is malformed", () => {
+    const result = summary({ plan: { amount: "100", period: 0 } });
+    expect(result.nextChargeAt).toBeNull();
+    expect(result.nextChargeAmount).toBeNull();
+  });
 });
 
 describe("checkChargeLimit", () => {

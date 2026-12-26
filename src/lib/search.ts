@@ -30,6 +30,12 @@ export function parseQuery(raw: string): ParsedQuery {
   const q = raw.trim();
   if (!q) return { kind: "empty" };
   if (StrKey.isValidEd25519PublicKey(q)) return { kind: "address", address: q };
+  if (StrKey.isValidMed25519PublicKey(q)) {
+    // A muxed address is a base account plus an id; pages key on the base
+    // account because contracts only understand `G…`.
+    const raw = StrKey.decodeMed25519PublicKey(q);
+    return { kind: "address", address: StrKey.encodeEd25519PublicKey(raw.subarray(0, 32)) };
+  }
   const id = /^#?(\d{1,15})$/.exec(q);
   if (id) {
     const n = Number(id[1]);

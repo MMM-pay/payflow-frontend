@@ -5,8 +5,9 @@ import * as money from "@/lib/format";
 import * as localized from "./format";
 import { presentation } from "./presentation";
 import { createTranslation, translateMessage } from "./translate";
+import { readInitialLocale, urlWithLocale } from "./routing";
 export const LOCALE_STORAGE_KEY = "payflow.locale";
-export const isLocale = (value: unknown): value is localized.Locale => value === "en" || value === "fr" || value === "de" || value === "ar";
+export const isLocale = (value: unknown): value is localized.Locale => value === "en" || value === "fr" || value === "de" || value === "es" || value === "ar" || value === "pt";
 function makeValue(locale: localized.Locale, setLocale: (value: localized.Locale) => void) {
   return {
     ...presentation(locale),
@@ -33,7 +34,10 @@ export function I18nProvider({ children }: { children: ReactNode }) {
   // The initial render always matches the English static export. Restore only after hydration.
   const [locale, setLocaleState] = useState<localized.Locale>("en");
   useEffect(() => {
-    try { const saved = window.localStorage.getItem(LOCALE_STORAGE_KEY); if (isLocale(saved)) setLocaleState(saved); } catch { /* In-memory selection still works. */ }
+    // On first render after hydration, resolve locale from URL param, stored
+    // preference, or browser Accept-Language — in that order of priority.
+    const initial = readInitialLocale();
+    setLocaleState(initial);
     function onStorage(event: StorageEvent) {
       if (event.key === LOCALE_STORAGE_KEY || event.key === null) setLocaleState(isLocale(event.newValue) ? event.newValue : "en");
     }
@@ -51,6 +55,12 @@ export function I18nProvider({ children }: { children: ReactNode }) {
     if (!isLocale(next)) return;
     setLocaleState(next);
     try { window.localStorage.setItem(LOCALE_STORAGE_KEY, next); } catch { /* Storage is optional. */ }
+    // Reflect the new locale in the URL so the page is shareable with the
+    // chosen language. English is the default and needs no parameter.
+    try {
+      const updated = urlWithLocale(window.location.href, next);
+      if (updated !== window.location.href) window.history.replaceState(null, "", updated);
+    } catch { /* History API may be unavailable in some embeddings. */ }
   }), [locale]);
   return <Context.Provider value={value}>{children}</Context.Provider>;
 }

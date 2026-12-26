@@ -8,6 +8,7 @@ import Link from "next/link";
 import { api, type ApiMandate, type ApiPlan } from "@/lib/api";
 import { chainMandatesFor, chainPlans, planChargeRow, type PlanCharge } from "@/lib/chain";
 import { downloadReceipt } from "@/lib/receipt";
+import { takePlanDetail } from "@/lib/plan-prefetch";
 import { planAvailability } from "@/lib/availability";
 import { checkChargeLimit } from "@/lib/subscribe-confirmation";
 import { config } from "@/lib/config";
@@ -17,7 +18,8 @@ import { payflow } from "@/lib/lazy-payflow";
 import { useWallet } from "@/lib/wallet";
 
 import { AddressDisplay } from "@/components/AddressDisplay";
-import { AddressLink, Badge, Empty, Notice, Panel, SkeletonPlanDetail, TimeAgo, TxLink } from "@/components/ui";
+import { PayoutAddress } from "@/components/PayoutAddress";
+import { Badge, Empty, Notice, Panel, SkeletonPlanDetail, TimeAgo, TxLink } from "@/components/ui";
 import { Money } from "@/components/Money";
 import { InfoTip } from "@/components/Tooltip";
 import { cursorPage, TABLE_PAGE_SIZE } from "@/lib/pagination";
@@ -52,6 +54,10 @@ export function PlanPageClient({ planId }: PlanPageClientProps) {
   const [done, setDone] = useState<string | null>(null);
   const [feeBps, setFeeBps] = useState<number | null>(null);
   const [feeUnavailable, setFeeUnavailable] = useState(false);
+
+  const [cancelModalOpen, setCancelModalOpen] = useState(false);
+  const [activeMandatesCount, setActiveMandatesCount] = useState<number | null>(null);
+  const [cancelling, setCancelling] = useState(false);
 
   const [now, setNow] = useState(() => Math.floor(Date.now() / 1000));
   const visibleCharges = cursorPage(charges, chargesCursor);
@@ -95,43 +101,10 @@ export function PlanPageClient({ planId }: PlanPageClientProps) {
       return;
     }
     try {
-      let plan: ApiPlan | null = null;
-      let direct = false;
-      const plansRes = await api.plans();
-      if (plansRes) {
-        plan = plansRes.plans.find((p) => p.id === wanted) ?? null;
-      } else {
-        // No indexer: enumerate straight from the registry.
-        const fallback = await chainPlans(config.readSource);
-        plan = fallback.find((p) => p.id === wanted) ?? null;
-        direct = true;
-      }
-      setPlan(plan);
-      setDirect(direct);
-
-      if (plan) {
-        let mandates: ApiMandate[] = [];
-        const mandatesRes = await api.mandatesFor(plan.merchant);
-        if (mandatesRes) {
-          mandates = mandatesRes.mandates.filter((m) => m.plan_id === plan.id);
-        } else {
-          // No indexer: read mandates straight from the subscription contract.
-          const fallback = await chainMandatesFor(config.readSource, plan.merchant);
-          mandates = fallback.filter((m) => m.plan_id === plan.id);
-        }
-        const subscriberByMandate = new Map(mandates.map((m) => [m.id, m.subscriber]));
-        const settled = await Promise.allSettled(mandates.map((m) => api.charges(m.id)));
-        const rows: ChargeRow[] = [];
-        for (const r of settled) {
-          if (r.status === "fulfilled" && r.value) {
-            for (const c of r.value.charges) {
-              rows.push(planChargeRow(c, subscriberByMandate.get(c.mandate_id) ?? ""));
-            }
-          }
-        }
-        rows.sort((a, b) => b.ledger - a.ledger);
-        setCharges(rows.slice(0, 20));
-      }
+      const detail = await takePlanDetail(wanted);
+      setPlan(detail.plan);
+      setDirect(detail.direct);
+      setCharges(detail.charges);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -142,6 +115,43 @@ export function PlanPageClient({ planId }: PlanPageClientProps) {
   useEffect(() => {
     void load();
   }, [load]);
+
+  async function loadActiveMandatesCount() {
+    if (!plan) return;
+    try {
+      const res = await api.mandatesFor(plan.merchant);
+      if (res) {
+        const active = res.mandates.filter((m) => m.plan_id === plan.id && m.status === "Active");
+        setActiveMandatesCount(active.length);
+      } else {
+        const fallback = await chainMandatesFor(config.readSource, plan.merchant);
+        const active = fallback.filter((m) => m.plan_id === plan.id && m.status === "Active");
+        setActiveMandatesCount(active.length);
+      }
+    } catch {
+      setActiveMandatesCount(null);
+    }
+  }
+
+  async function handleCancelAllMandates() {
+    if (!plan || !address) return;
+    if (networkMismatch) {
+      setError(tr("Switch your wallet to the correct network first."));
+      return;
+    }
+    setCancelling(true);
+    setError(null);
+    try {
+      const ok = await api.cancelAllPlanMandates(address, plan.id);
+      if (!ok) throw new Error(tr("Could not deactivate mandates."));
+      setCancelModalOpen(false);
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setCancelling(false);
+    }
+  }
 
   if (loading) {
     return <SkeletonPlanDetail label={tr("Loading plan")} />;
@@ -234,8 +244,10 @@ export function PlanPageClient({ planId }: PlanPageClientProps) {
             <div className="text-sm text-muted">{formatPeriod(plan.period)}</div>
           </div>
           <div>
-            <span className="label">{tr("Merchant")}</span>
-            <AddressLink value={plan.merchant} />
+            <span className="label">{tr("Payout address")}</span>
+            <div className="text-sm text-muted">
+              <PayoutAddress value={plan.merchant} />
+            </div>
           </div>
           <div>
             <span className="label">{tr("Status")}</span>
@@ -412,6 +424,66 @@ export function PlanPageClient({ planId }: PlanPageClientProps) {
           </button>
         </div>
       </Panel>
+
+      {plan.merchant && address && plan.merchant.toLowerCase() === address.toLowerCase() && (
+        <Panel title={tr("Merchant controls")}>
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div>
+              <p className="font-medium">{tr("Retire plan and deactivate mandates")}</p>
+              <p className="text-sm text-muted">
+                {tr("End all active mandates for this plan. This will stop future recurring charges for all subscribers.")}
+              </p>
+            </div>
+            <button
+              type="button"
+              className="btn-danger"
+              onClick={() => {
+                void loadActiveMandatesCount();
+                setCancelModalOpen(true);
+              }}
+            >
+              {tr("Deactivate all active mandates")}
+            </button>
+          </div>
+        </Panel>
+      )}
+
+      {cancelModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" role="dialog" aria-modal="true" aria-label={tr("Deactivate all active mandates for {0}", { "0": plan.name || tr("Plan #{0}", { "0": plan.id }) })}>
+          <div className="w-full max-w-md rounded-xl bg-surface p-6 shadow-xl space-y-4">
+            <h3 className="text-lg font-bold">{tr("Deactivate all active mandates?")}</h3>
+            <p className="text-sm text-muted">
+              {activeMandatesCount !== null
+                ? tr("Active mandates to cancel: {0}", { "0": activeMandatesCount })
+                : tr("This will immediately terminate all active mandates for plan #{0}. Subscribers will no longer be charged.", { "0": plan.id })}
+            </p>
+            {cancelling && (
+              <div className="flex items-center gap-3 text-sm text-muted">
+                <span className="h-4 w-4 animate-spin rounded-full border-2 border-accent border-t-transparent" />
+                {tr("Deactivating mandates… Please wait.")}
+              </div>
+            )}
+            <div className="flex justify-end gap-3 pt-2">
+              <button
+                type="button"
+                className="btn-ghost"
+                disabled={cancelling}
+                onClick={() => setCancelModalOpen(false)}
+              >
+                {tr("Cancel")}
+              </button>
+              <button
+                type="button"
+                className="btn-danger"
+                disabled={cancelling}
+                onClick={() => void handleCancelAllMandates()}
+              >
+                {cancelling ? tr("Deactivating…") : tr("Confirm deactivation")}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -94,6 +94,7 @@ describe("Plan card prefetch (#327)", () => {
 
   afterEach(() => {
     cleanup();
+    vi.unstubAllGlobals();
   });
 
   it("prefetches /subscribe when a plan card is hovered or focused in MerchantPublicPage", async () => {
@@ -128,5 +129,19 @@ describe("Plan card prefetch (#327)", () => {
     routerMock.prefetch.mockClear();
     fireEvent.focus(panel!);
     expect(routerMock.prefetch).toHaveBeenCalledWith("/subscribe/?plan=42");
+  });
+
+  it("does not prefetch on a touch-first screen that cannot hover (#181)", async () => {
+    vi.stubGlobal("matchMedia", vi.fn(() => ({ matches: false })));
+    search = "";
+    render(<SubscribePage />);
+
+    const cardTitle = await screen.findByText("Pro Monthly");
+    const panel = cardTitle.closest("section");
+    expect(panel).not.toBeNull();
+
+    fireEvent.mouseEnter(panel!);
+    fireEvent.focus(panel!);
+    expect(routerMock.prefetch).not.toHaveBeenCalled();
   });
 });

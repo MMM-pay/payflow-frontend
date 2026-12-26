@@ -21,7 +21,7 @@ function Form() {
     <output data-testid="locale">{locale}</output></>;
 }
 const app = () => <I18nProvider><Form /></I18nProvider>;
-beforeEach(() => { localStorage.clear(); document.documentElement.lang = "en"; });
+beforeEach(() => { localStorage.clear(); document.documentElement.lang = "en"; window.history.replaceState(null, "", "/"); });
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 describe("persistent locale without remounting wallet or form state", () => {
@@ -58,10 +58,17 @@ describe("persistent locale without remounting wallet or form state", () => {
     render(app());
     act(() => window.dispatchEvent(new StorageEvent("storage", { key: LOCALE_STORAGE_KEY, newValue: "fr" })));
     expect(screen.getByTestId("locale").textContent).toBe("fr");
-    fireEvent.change(screen.getByRole("combobox", { name: "Langue" }), { target: { value: "es" } });
+    fireEvent.change(screen.getByRole("combobox", { name: "Langue" }), { target: { value: "it" } });
     expect(screen.getByTestId("locale").textContent).toBe("fr");
     act(() => window.dispatchEvent(new StorageEvent("storage", { key: LOCALE_STORAGE_KEY, newValue: null })));
     expect(screen.getByTestId("locale").textContent).toBe("en");
+  });
+  it("restores Spanish and sets the document language", async () => {
+    localStorage.setItem(LOCALE_STORAGE_KEY, "es");
+    render(app());
+    await screen.findByText("No hay billetera conectada");
+    expect(document.documentElement.lang).toBe("es");
+    expect(screen.getByRole("combobox", { name: "Idioma" })).toBeTruthy();
   });
   it("restores German, localizes decimal entry and announces the language", async () => {
     localStorage.setItem(LOCALE_STORAGE_KEY, "de");

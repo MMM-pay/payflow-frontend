@@ -2,14 +2,16 @@
 
 import { useI18n } from "@/i18n/provider";
 
+import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { LanguagePicker } from "@/i18n/LanguagePicker";
 
 import { usePathname } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ComponentType } from "react";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { WalletButton } from "@/components/WalletButton";
+import { WhatsNewPanel } from "@/components/WhatsNewPanel";
 import { PersistentWarningBanner } from "@/components/PersistentWarningBanner";
 import { Activity } from "@/components/Activity";
 import { NetworkMismatchBanner, Notice } from "@/components/ui";
@@ -118,6 +120,31 @@ function NetworkSwitcher({
  * works inside a client component. `src/app/layout.tsx` stays a server
  * component so it can keep exporting `metadata`.
  */
+/**
+ * Web Vitals report in development logs and to an explicitly configured
+ * endpoint only. The reporter loads lazily so the default production build
+ * ships no reporter code and requests no extra chunk.
+ */
+function WebVitals() {
+  const enabled =
+    process.env.NODE_ENV === "development" ||
+    Boolean(process.env.NEXT_PUBLIC_TELEMETRY_URL?.trim());
+  const [Reporter, setReporter] = useState<ComponentType | null>(null);
+
+  useEffect(() => {
+    if (!enabled) return;
+    let live = true;
+    void import("@/components/WebVitalsReporter").then((module) => {
+      if (live) setReporter(() => module.WebVitalsReporter);
+    });
+    return () => {
+      live = false;
+    };
+  }, [enabled]);
+
+  return Reporter ? <Reporter /> : null;
+}
+
 export function WalletLayoutInner({ children }: { children: React.ReactNode }) {
   const { t: tr } = useI18n();
   const { networkMismatch, walletNetwork, address, walletId, locked } = useWallet();
@@ -204,6 +231,7 @@ export function WalletLayoutInner({ children }: { children: React.ReactNode }) {
 
   return (
     <>
+      <WebVitals />
       <PersistentWarningBanner networkId={network.id} />
       {address && (networkMismatch || !walletNetwork) && (
         <div className="mx-auto max-w-5xl px-5 pt-4 print:hidden">
@@ -241,8 +269,18 @@ export function WalletLayoutInner({ children }: { children: React.ReactNode }) {
               <Link
                 href="/"
                 {...(reducedData ? { prefetch: false as const } : {})}
-                className="shrink-0 text-lg font-semibold tracking-tight"
-              >{tr("Pay")}<span className="text-accent">{tr("flow")}</span>
+                className="shrink-0 flex items-center gap-2 text-lg font-semibold tracking-tight"
+              >
+                <Image
+                  src="/icon-192.png"
+                  alt=""
+                  width={24}
+                  height={24}
+                  className="rounded-sm"
+                  aria-hidden="true"
+                  priority
+                />
+                {tr("Pay")}<span className="text-accent">{tr("flow")}</span>
               </Link>
               <nav className="hidden gap-4 text-sm text-muted md:flex" aria-label={tr("Main navigation")}>
                 {NAV.map((item) => (
@@ -271,6 +309,7 @@ export function WalletLayoutInner({ children }: { children: React.ReactNode }) {
                 width, so the wrap actually happens inside the viewport. */}
             <div className="flex min-w-0 flex-wrap items-center justify-end gap-2">
               <NetworkSwitcher network={network} networks={networks} select={select} />
+              <WhatsNewPanel currentVersion={APP_VERSION} />
               <ThemeToggle />
               <WalletButton />
               <button

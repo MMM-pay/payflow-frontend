@@ -144,3 +144,28 @@ export function checkCustomPeriod(count: string, unitName: string): PeriodCheck 
   }
   return checkPeriodSeconds(n * unit.seconds);
 }
+
+/**
+ * Pre-fill the publish form's period picker from an existing plan's period.
+ *
+ * A preset is selected when one matches exactly. Otherwise the largest unit
+ * that divides the period evenly becomes a custom entry, so the duplicate
+ * publishes the same length. A period that cannot be expressed in whole
+ * days, weeks or months returns null and the caller leaves the picker alone
+ * rather than silently rounding it to a different price schedule.
+ */
+export function periodPickerFor(
+  seconds: number,
+): { preset: string; count?: string; unit?: string } | null {
+  if (!Number.isFinite(seconds) || seconds <= 0) return null;
+  if (PERIOD_PRESETS.some((preset) => preset.value === seconds)) {
+    return { preset: String(seconds) };
+  }
+  const units = [...PERIOD_UNITS].reverse();
+  for (const unit of units) {
+    if (seconds % unit.seconds === 0) {
+      return { preset: CUSTOM_PERIOD, count: String(seconds / unit.seconds), unit: unit.name };
+    }
+  }
+  return null;
+}
