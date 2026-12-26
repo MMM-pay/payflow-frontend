@@ -209,7 +209,9 @@ describe("MerchantPage subscriber filters (#284)", () => {
 describe("MerchantPage payout address (#285)", () => {
   it("shows the payout address with copy and explorer link on the dashboard and plan cards", async () => {
     render(<MerchantPage />);
-    await screen.findByText("Starter");
+    // The plan name appears both on its card and as a row header in the plan
+    // performance table, so wait for any of them rather than a unique one.
+    await screen.findAllByText("Starter");
 
     const panel = screen.getByRole("region", { name: "Payout address" });
     const link = within(panel).getByRole("link", { name: MERCHANT });
