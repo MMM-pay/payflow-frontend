@@ -8,8 +8,11 @@ import Link from "next/link";
 
 import dynamic from "next/dynamic";
 import { api, checkWebhookUrl, type ApiChargeAttempt, type ApiMandate, type ApiPlan, type ApiWebhook, type MerchantSummary, type StreamEvent } from "@/lib/api";
-import { buildCsv, buildMonthlyRevenueCsv, buildSubscribersCsv, downloadCsv, exportFilename, monthlyRevenueFilename, subscribersFilename, type ChargeRow, type MonthlyRevenueRow, type SubscriberRow } from "@/lib/csv";
-import { fillBuckets, parseRevenue, type BucketSize, type RevenuePoint } from "@/lib/revenue";
+import { activeMandatesFilename, buildActiveMandatesCsv, buildCsv, buildMonthlyRevenueCsv, buildPlansCsv, buildSubscribersCsv, downloadCsv, exportFilename, monthlyRevenueFilename, plansFilename, subscribersFilename, type ChargeRow, type MonthlyRevenueRow, type PlanRow, type SubscriberRow } from "@/lib/csv";
+import { fillBuckets, parseRevenue, rangeDays, rangeFrom, REVENUE_RANGES, type BucketSize, type RevenuePoint, type RevenueRange } from "@/lib/revenue";
+import { revenueByToken } from "@/lib/revenue-breakdown";
+import { filterSubscribers, type SubscriberStatusFilter } from "@/lib/subscribers";
+import { mandateRisk } from "@/lib/charge-health";
 import { parseMerchantChurn, type MerchantChurnMonth } from "@/lib/churn";
 import { endMandatesSequentially, type EndOutcome, chainMerchantMandatesPage, chainMerchantSummary, chainPlanSubscriberCount, chainPlansOf, chainUnpaidMandates, endable, mandateFunding, mergeMandates, MERCHANT_MANDATE_PAGE_SIZE, type UnpaidMandate } from "@/lib/chain";
 import { config, type ConfiguredToken } from "@/lib/config";
@@ -56,9 +59,9 @@ import {
 import { useWallet } from "@/lib/wallet";
 import{ feeSplit, fromStroops, type FeeSplit, type TokenMeta } from "@/lib/format";
 import { metaFor, useTokenMetas } from "@/lib/token";
-import { supportsTrials, TRIAL_OPTIONS } from "@/lib/trial";
-import { CUSTOM_PERIOD, DEFAULT_PERIOD, PERIOD_PRESETS, PERIOD_UNITS, checkCustomPeriod, checkPeriodSeconds, periodPickerFor, type PeriodCheck } from "@/lib/period";
-import { countOpenMandates, duplicatePlanName, filterAndSortPlans, planDisplayName } from "@/lib/plans";
+import { supportsTrials, TRIAL_OPTIONS, trialSeconds } from "@/lib/trial";
+import { CUSTOM_PERIOD, DEFAULT_PERIOD, PERIOD_PRESETS, PERIOD_UNITS, checkCustomPeriod, checkPeriodSeconds, type PeriodCheck } from "@/lib/period";
+import { countOpenMandates, filterAndSortPlans, planDisplayName } from "@/lib/plans";
 import { formatUsdEstimate, formatUsdcEstimate, useXlmUsdPrice } from "@/lib/price";
 import { AmountInput } from "@/components/AmountInput";
 import { CopyButton } from "@/components/CopyButton";
@@ -78,6 +81,7 @@ import { SectionShortcuts } from "@/components/SectionShortcuts";
 import { Badge, Empty, InlineError, Notice, Panel, SkeletonRows, Stat, TimeAgo, TxLink } from "@/components/ui";
 import { Search } from "@/components/Search";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { UpcomingChargesPanel } from "@/components/UpcomingCharges";
 import { confirmTitle } from "@/lib/confirm-title";
 import { DiscountForm } from "@/components/DiscountForm";
 import { InfoTip } from "@/components/Tooltip";
@@ -87,7 +91,10 @@ import { SyncLagIndicator } from "@/components/SyncLagIndicator";
 import { StaleDataNotice } from "@/components/StaleDataNotice";
 import { Money } from "@/components/Money";
 import { AddressDisplay } from "@/components/AddressDisplay";
+import { PayoutAddress } from "@/components/PayoutAddress";
+import { RevenueByToken } from "@/components/RevenueByToken";
 import { NotificationCentre } from "@/components/NotificationCentre";
+import { PlanPerformanceTable } from "@/components/PlanPerformanceTable";
 import { evaluateMerchantNotifications } from "@/lib/notifications";
 import { planLink } from "@/lib/share";
 import { buildEmbedSnippet } from "@/lib/embed";
@@ -156,9 +163,6 @@ const PERIOD_OPTIONS = [
   { label: "Monthly", value: 2_592_000 },
   { label: "Yearly", value: 31_536_000 },
 ];
-
-/** How far back the revenue chart looks, in days. */
-const REVENUE_WINDOW_DAYS = 90;
 
 /** localStorage key for the dismissed onboarding checklist. */
 const ONBOARDING_DISMISSED_KEY = "payflow:merchant:onboarding-dismissed";
@@ -966,14 +970,26 @@ export default function MerchantPage() {
   // listing merchants use to manage live plans.
   const [planView, setPlanView] = useState<"active" | "archive">("active");
   const [subscribersTab, setSubscribersTab] = useState<"all" | "unpaid">("all");
+  // Filters for the subscriber list: a plan id as a string, or "all".
+  const [subscriberPlan, setSubscriberPlan] = useState("all");
+  const [subscriberStatus, setSubscriberStatus] = useState<SubscriberStatusFilter>("all");
+  // Charge attempts keyed by mandate id, fetched for open mandates so
+  // repeated failures can be flagged before the merchant expands a row.
+  const [chargeAttempts, setChargeAttempts] = useState<Record<number, ApiChargeAttempt[] | null>>({});
+  const attemptsRequested = useRef<Set<number>>(new Set());
   const [exporting, setExporting] = useState(false);
   const [monthlyExporting, setMonthlyExporting] = useState(false);
   // Independent of the batch-end selection: a merchant may want to export a
   // subscriber they would never end, so the two sets stay separate.
   const [exportSelected, setExportSelected] = useState<Set<number>>(new Set());
   const [exportingSubscribers, setExportingSubscribers] = useState(false);
+  const [exportingPlans, setExportingPlans] = useState(false);
+  const [exportingActiveMandates, setExportingActiveMandates] = useState(false);
+  // The plan whose values were copied into the publish form, if any.
+  const [duplicatingFrom, setDuplicatingFrom] = useState<number | null>(null);
   const [feeBps, setFeeBps] = useState<number | null>(null);
   const [bucketSize, setBucketSize] = useState<BucketSize>("day");
+  const [revenueRange, setRevenueRange] = useState<RevenueRange>("90d");
   /**
    * null while loading or when the backend cannot serve the endpoint; the
    * chart is hidden with an explanation rather than drawn as an empty box, so
@@ -983,6 +999,7 @@ export default function MerchantPage() {
   const [revenueUnavailable, setRevenueUnavailable] = useState(false);
 
   const [name, setName] = useState("");
+  const [nameTouched, setNameTouched] = useState(false);
   const [price, setPrice] = useState("");
   const [priceTouched, setPriceTouched] = useState(false);
   // The period picker's two halves: which preset (or "Custom…"), and — only
@@ -1145,33 +1162,6 @@ export default function MerchantPage() {
       }),
     [plans, planQuery, planToken, planView],
   );
-  /**
-   * Copy a plan's terms into the publish form so a variant does not need to
-   * be retyped. The name gets a " (copy)" suffix within the contract's byte
-   * limit; nothing is published until the merchant presses Publish.
-   */
-  function duplicatePlan(plan: ApiPlan) {
-    const meta = metaFor(metas, plan.token);
-    setSelectedToken(plan.token);
-    setPrice(fromStroops(plan.amount, meta.decimals, meta.decimals));
-    setPriceTouched(false);
-    setName(duplicatePlanName(planDisplayName(plan), MAX_NAME_LEN));
-    const picker = periodPickerFor(plan.period);
-    if (picker) {
-      setPeriodPreset(picker.preset);
-      if (picker.count !== undefined) setPeriodCount(picker.count);
-      if (picker.unit !== undefined) setPeriodUnit(picker.unit);
-    }
-    if (trialSupported && typeof plan.trial === "number") setTrial(plan.trial);
-    setError(null);
-    setDone(null);
-    requestAnimationFrame(() => {
-      const form = document.getElementById("publish-plan");
-      form?.scrollIntoView?.({ behavior: "smooth", block: "start" });
-      document.getElementById("plan-name")?.focus();
-    });
-  }
-
   const activePlanCount = useMemo(
     () => (plans ?? []).filter((plan) => plan.active === 1).length,
     [plans],
@@ -1184,9 +1174,51 @@ export default function MerchantPage() {
     return ids;
   }, [plans, planToken]);
 
-  // The contract rejects a name over MAX_NAME_LEN bytes, so catch it here
-  // rather than letting the user pay for a transaction that will fail.
-  const nameTooLong = nameByteLength(name.trim()) > MAX_NAME_LEN;
+  const subscriberPlanOptions = useMemo(() => {
+    const names = new Map<number, string>();
+    for (const plan of plans ?? []) names.set(plan.id, planDisplayName(plan));
+    for (const mandate of mandates ?? []) {
+      if (!names.has(mandate.plan_id)) names.set(mandate.plan_id, `Plan #${mandate.plan_id}`);
+    }
+    if (subscriberPlan !== "all") {
+      const id = Number(subscriberPlan);
+      if (Number.isFinite(id) && !names.has(id)) names.set(id, `Plan #${id}`);
+    }
+    return [...names.entries()].sort((a, b) => a[0] - b[0]);
+  }, [plans, mandates, subscriberPlan]);
+
+  const filteredMandates = useMemo(
+    () => filterSubscribers(mandates ?? [], { plan: subscriberPlan, status: subscriberStatus }),
+    [mandates, subscriberPlan, subscriberStatus],
+  );
+  const subscriberFiltersActive = subscriberPlan !== "all" || subscriberStatus !== "all";
+
+  // Repeated trailing failures for each open mandate, derived from the
+  // attempts already fetched. Missing attempts mean "cannot say", not healthy.
+  const atRiskByMandate = useMemo(() => {
+    const risks = new Map<number, NonNullable<ReturnType<typeof mandateRisk>>>();
+    for (const mandate of mandates ?? []) {
+      const risk = mandateRisk(chargeAttempts[mandate.id] ?? null);
+      if (risk) risks.set(mandate.id, risk);
+    }
+    return risks;
+  }, [mandates, chargeAttempts]);
+
+  const revenueRows = useMemo(
+    () => revenueByToken(plans ?? [], planStats, mandates),
+    [plans, planStats, mandates],
+  );
+  const revenueRowsLoading =
+    plans === null ||
+    mandates === null ||
+    ((plans?.length ?? 0) > 0 && (plans ?? []).some((plan) => !(plan.id in planStats)));
+
+  // The form checks the name with the same rules as validatePlanName: an
+  // over-long name is rejected by the contract, and an empty name needs a
+  // clear prompt once the merchant has interacted with the field. The prompt
+  // waits for a touch so an untouched form does not open with an accusation.
+  const nameError = validatePlanNameLocal(name);
+  const showNameError = nameError !== null && (nameTouched || name.trim() !== "");
   // Same reasoning for the price: a bad one only fails once the wallet has
   // already opened, so the form says so up front and keeps Publish disabled.
   // The message waits for a first keystroke — an untouched empty field is not
@@ -1266,7 +1298,45 @@ export default function MerchantPage() {
     void loadProfile();
   }, [loadProfile]);
 
+  // Mirrors the live wallet address so a page that resolves after the wallet
+  // switched accounts cannot write the previous merchant's rows onto the new
+  // one's dashboard.
+  const addressRef = useRef(address);
+  useEffect(() => {
+    addressRef.current = address;
+  }, [address]);
 
+  useEffect(() => {
+    attemptsRequested.current = new Set();
+    setChargeAttempts({});
+  }, [address]);
+
+  /** Fetch charge attempts for open mandates not checked yet this session. */
+  useEffect(() => {
+    if (!address || !mandates || !api.isConfigured() || typeof api.chargeAttempts !== "function") return;
+    const missing = mandates.filter(
+      (mandate) => endable(mandate) && !attemptsRequested.current.has(mandate.id),
+    );
+    if (missing.length === 0) return;
+    for (const mandate of missing) attemptsRequested.current.add(mandate.id);
+    const merchant = address;
+    void Promise.all(
+      missing.map(async (mandate) => {
+        try {
+          return [mandate.id, await api.chargeAttempts(mandate.id)] as const;
+        } catch {
+          return [mandate.id, null] as const;
+        }
+      }),
+    ).then((entries) => {
+      if (addressRef.current !== merchant) return;
+      setChargeAttempts((prev) => {
+        const next = { ...prev };
+        for (const [id, list] of entries) next[id] = list;
+        return next;
+      });
+    });
+  }, [address, mandates]);
   /**
    * Whether the deployed contract can carry a discount.
    *
@@ -1406,20 +1476,22 @@ export default function MerchantPage() {
   }, [address]);
 
   /**
-   * Revenue over time, refetched when the granularity changes.
+   * Revenue over time, refetched when the granularity or range changes.
    *
-   * 90 days covers a quarterly cycle, which is the longest window a daily
-   * series stays readable at this width; weekly covers a year in the same
-   * number of columns.
+   * 90 days covers a quarterly cycle; 7 and 30 days are shorter windows, and
+   * all time omits `from` so the stats API decides where history starts.
    */
   useEffect(() => {
     if (!address) return;
     let live = true;
     const now = Math.floor(Date.now() / 1000);
-    const from = now - REVENUE_WINDOW_DAYS * 86_400;
+    const from = rangeFrom(revenueRange, now);
+    const params: { bucket: string; from?: number; to: number } = { bucket: bucketSize, to: now };
+    if (from !== undefined) params.from = from;
     setRevenueUnavailable(false);
+    setRevenue(null);
     void api
-      .merchantRevenue(address, { bucket: bucketSize, from, to: now })
+      .merchantRevenue(address, params)
       .then((body) => {
         if (!live) return;
         const parsed = parseRevenue(body);
@@ -1428,15 +1500,21 @@ export default function MerchantPage() {
           setRevenue(null);
           return;
         }
-        setRevenue(fillBuckets(parsed, bucketSize, from, now));
+        // An all-time series starts at its first real bucket; an empty one
+        // stays empty rather than inventing a span from 1970.
+        const start = from ?? parsed[0]?.start ?? now;
+        setRevenue(fillBuckets(parsed, bucketSize, start, now));
       })
       .catch(() => {
-        if (live) setRevenueUnavailable(true);
+        if (live) {
+          setRevenueUnavailable(true);
+          setRevenue(null);
+        }
       });
     return () => {
       live = false;
     };
-  }, [address, bucketSize]);
+  }, [address, bucketSize, revenueRange]);
 
   const firstPlan = plans?.[0];
   const firstPlanId = firstPlan?.id;
@@ -1510,6 +1588,28 @@ export default function MerchantPage() {
     });
   }
 
+  /** Build one export row for a mandate, shared by the selected and active exports. */
+  function subscriberExportRow(m: ApiMandate): SubscriberRow {
+    const meta = metaFor(metas, m.token ?? config.contracts.token);
+    const plan = (plans ?? []).find((p) => p.id === m.plan_id);
+    const next = Number.isFinite(m.next_charge) && m.next_charge > 0
+      ? new Date(m.next_charge * 1000).toISOString()
+      : "—";
+    return {
+      mandateId: m.id,
+      subscriber: m.subscriber,
+      planId: m.plan_id,
+      planName: plan ? planDisplayName(plan) : `Plan #${m.plan_id}`,
+      status: m.status,
+      amount: fromStroops(m.amount, meta.decimals, meta.decimals),
+      token: meta.symbol,
+      periodSeconds: m.period,
+      chargesMade: m.charges_made,
+      maxCharges: m.max_charges,
+      nextCharge: next,
+    };
+  }
+
   /**
    * Export the selected subscribers (one row per mandate) as CSV.
    *
@@ -1527,26 +1627,7 @@ export default function MerchantPage() {
       }
       const rows: SubscriberRow[] = (mandates ?? [])
         .filter((m) => exportSelected.has(m.id))
-        .map((m) => {
-          const meta = metaFor(metas, m.token ?? config.contracts.token);
-          const plan = (plans ?? []).find((p) => p.id === m.plan_id);
-          const next = Number.isFinite(m.next_charge) && m.next_charge > 0
-            ? new Date(m.next_charge * 1000).toISOString()
-            : "—";
-          return {
-            mandateId: m.id,
-            subscriber: m.subscriber,
-            planId: m.plan_id,
-            planName: plan ? planDisplayName(plan) : `Plan #${m.plan_id}`,
-            status: m.status,
-            amount: fromStroops(m.amount, meta.decimals, meta.decimals),
-            token: meta.symbol,
-            periodSeconds: m.period,
-            chargesMade: m.charges_made,
-            maxCharges: m.max_charges,
-            nextCharge: next,
-          };
-        });
+        .map(subscriberExportRow);
       if (rows.length === 0) {
         setError(tr("None of the selected subscribers are still listed. Refresh and try again."));
         return;
@@ -1560,6 +1641,105 @@ export default function MerchantPage() {
       setError(tr("Could not build the subscriber export. Nothing was downloaded."));
     } finally {
       setExportingSubscribers(false);
+    }
+  }
+
+  /** Export every currently active mandate as one CSV. */
+  function exportActiveMandatesCsv() {
+    if (!address) return;
+    setExportingActiveMandates(true);
+    setError(null);
+    try {
+      const rows = (mandates ?? [])
+        .filter((m) => m.status === "Active")
+        .map(subscriberExportRow);
+      if (rows.length === 0) {
+        setError(tr("There are no active mandates to export."));
+        return;
+      }
+      downloadCsv(
+        buildActiveMandatesCsv(rows),
+        activeMandatesFilename(address, new Date().toISOString().slice(0, 10)),
+      );
+    } catch {
+      setError(tr("Could not build the active mandates export. Nothing was downloaded."));
+    } finally {
+      setExportingActiveMandates(false);
+    }
+  }
+
+  /** Export the merchant's plan catalogue as one CSV. */
+  function exportPlansCsv() {
+    if (!address) return;
+    setExportingPlans(true);
+    setError(null);
+    try {
+      const rows: PlanRow[] = (plans ?? []).map((plan) => {
+        const meta = metaFor(metas, plan.token);
+        return {
+          planId: plan.id,
+          name: planDisplayName(plan),
+          token: meta.symbol,
+          tokenContract: plan.token,
+          amount: fromStroops(plan.amount, meta.decimals, meta.decimals),
+          periodSeconds: plan.period,
+          active: plan.active === 1 ? "Active" : "Inactive",
+          trialSeconds: trialSeconds(plan),
+          subscribers: countOpenMandates(
+            plan.id,
+            mandates,
+            planStats[plan.id]?.subscriber_count,
+          ),
+        };
+      });
+      if (rows.length === 0) {
+        setError(tr("There are no plans to export."));
+        return;
+      }
+      downloadCsv(
+        buildPlansCsv(rows),
+        plansFilename(address, new Date().toISOString().slice(0, 10)),
+      );
+    } catch {
+      setError(tr("Could not build the plan export. Nothing was downloaded."));
+    } finally {
+      setExportingPlans(false);
+    }
+  }
+
+  /** Pre-fill the publish form from an existing plan and bring it into view. */
+  function duplicatePlan(plan: ApiPlan) {
+    const meta = metaFor(metas, plan.token);
+    setName(plan.name ?? "");
+    setPrice(fromStroops(plan.amount, meta.decimals, meta.decimals));
+    setPriceTouched(false);
+    setSelectedToken(plan.token || config.contracts.token || tokens[0]?.id || "");
+
+    if (PERIOD_PRESETS.some((preset) => preset.value === plan.period)) {
+      setPeriodPreset(String(plan.period));
+      setPeriodCount("");
+      setPeriodUnit("day");
+    } else {
+      const unit =
+        PERIOD_UNITS.find((candidate) => plan.period % candidate.seconds === 0) ??
+        PERIOD_UNITS[0]!;
+      setPeriodPreset(CUSTOM_PERIOD);
+      setPeriodUnit(unit.name);
+      setPeriodCount(String(plan.period / unit.seconds));
+    }
+
+    setTrial(trialSupported ? trialSeconds(plan) : 0);
+    setDuplicatingFrom(plan.id);
+    setError(null);
+    setDone(null);
+
+    try {
+      document
+        .getElementById("publish-plan")
+        ?.scrollIntoView?.({ behavior: "smooth", block: "start" });
+      document.getElementById("plan-name")?.focus();
+    } catch {
+      // Scrolling/focus is progressive enhancement; the form is still filled.
     }
   }
 
@@ -1782,6 +1962,8 @@ export default function MerchantPage() {
     }
   }
 
+  const revenueRangeDays = rangeDays(revenueRange);
+
   if (!address) {
     return (
       <div className="space-y-6">
@@ -1807,7 +1989,14 @@ export default function MerchantPage() {
 
   return (
     <div className="space-y-6">
-      <h1 className="text-2xl font-semibold tracking-tight">{tr("Merchant dashboard")}</h1>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-2xl font-semibold tracking-tight">{tr("Merchant dashboard")}</h1>
+        {api.isConfigured() && (
+          <Link href="/statement" className="btn-ghost">
+            {tr("Monthly statement")}
+          </Link>
+        )}
+      </div>
       <SectionShortcuts />
       {onboardingDismissed === false && (
         <OnboardingChecklist
@@ -1824,6 +2013,29 @@ export default function MerchantPage() {
         />
       )}
 
+      {plans !== null &&
+        plans.length === 0 &&
+        (mandates?.length ?? 0) === 0 && (
+          <Panel title={tr("Start accepting payments")}>
+            <Empty
+              title={tr("Create your first plan")}
+              action={
+                <a
+                  href="#publish-plan"
+                  className="btn-primary"
+                  onClick={() => document.getElementById("plan-name")?.focus()}
+                >
+                  {tr("Create a plan")}
+                </a>
+              }
+            >
+              {tr(
+                "Publish your first plan to start accepting recurring payments. Set a price and a billing period, then share your public page with subscribers.",
+              )}
+            </Empty>
+          </Panel>
+        )}
+
       <ProfilePanel
         key={address}
         address={address}
@@ -1832,6 +2044,13 @@ export default function MerchantPage() {
         supported={profileSupported}
         onSaved={loadProfile}
       />
+
+      <Panel
+        title={tr("Payout address")}
+        subtitle={tr("Where charges for your plans settle. The protocol fee is deducted from each charge before the rest is credited to this account.")}
+      >
+        <PayoutAddress value={address} note="Charges for every plan settle to this account." />
+      </Panel>
 
       <MerchantChurnPanel
         key={address}
@@ -1846,9 +2065,28 @@ export default function MerchantPage() {
 
       <Panel
         title={tr("Revenue over time")}
-        subtitle={tr("Net of the protocol fee, over the last {0} days.", { "0": REVENUE_WINDOW_DAYS })}
+        subtitle={
+          revenueRangeDays === null
+            ? tr("Net of the protocol fee, over all time.")
+            : tr("Net of the protocol fee, over the last {0} days.", { "0": revenueRangeDays })
+        }
         actions={
-          revenue !== null ? (
+          <div className="flex flex-wrap items-end gap-3">
+            <label htmlFor="revenue-range" className="flex items-center gap-2 text-sm text-muted">
+              <span className="sr-only sm:not-sr-only">{tr("Range")}</span>
+              <select
+                id="revenue-range"
+                className="input w-auto py-1"
+                value={revenueRange}
+                onChange={(e) => setRevenueRange(e.target.value as RevenueRange)}
+              >
+                {REVENUE_RANGES.map((range) => (
+                  <option key={range} value={range}>
+                    {range === "7d" ? tr("Last 7 days") : range === "30d" ? tr("Last 30 days") : range === "90d" ? tr("Last 90 days") : tr("All time")}
+                  </option>
+                ))}
+              </select>
+            </label>
             <label htmlFor="revenue-bucket" className="flex items-center gap-2 text-sm text-muted">
               <span className="sr-only sm:not-sr-only">{tr("Group by")}</span>
               <select
@@ -1861,7 +2099,7 @@ export default function MerchantPage() {
                 <option value="week">{tr("Week")}</option>
               </select>
             </label>
-          ) : undefined
+          </div>
         }
       >
         {revenueUnavailable ? (
@@ -1878,6 +2116,30 @@ export default function MerchantPage() {
         ) : (
           <RevenueChart points={revenue} size={bucketSize} meta={tokenMeta} />
         )}
+      </Panel>
+
+      <UpcomingChargesPanel
+        mandates={mandates}
+        plans={plans}
+        metas={metas}
+        fallbackToken={config.contracts.token}
+      />
+
+      <Panel
+        title={tr("Revenue by token")}
+        subtitle={tr("Net revenue split across the tokens your plans settle in.")}
+      >
+        <RevenueByToken
+          rows={revenueRows}
+          metas={metas}
+          loading={revenueRowsLoading}
+          unavailable={
+            revenueUnavailable &&
+            revenueRows.length === 0 &&
+            !revenueRowsLoading &&
+            (plans?.length ?? 0) > 0
+          }
+        />
       </Panel>
 
       <Panel
@@ -1905,6 +2167,12 @@ export default function MerchantPage() {
           value={summary?.chargeCount ?? "—"}
         />
       </div>
+
+      <PlanPerformanceTable
+        plans={plans}
+        mandates={mandates}
+        metas={metas}
+      />
 
       <ContractVersionNotice />
       <SyncLagIndicator />
@@ -1967,6 +2235,16 @@ export default function MerchantPage() {
         title={tr("Publish a plan")}
         subtitle={tr("Price and period are frozen into every mandate opened against this plan. To change them, publish a new plan.")}
       >
+        {duplicatingFrom !== null && (
+          <div className="mb-3">
+            <Notice tone="info" role="status">
+              {tr(
+                "Pre-filled from plan #{0}. Review the details and publish to create a duplicate plan.",
+                { "0": duplicatingFrom },
+              )}
+            </Notice>
+          </div>
+        )}
         <div className="flex flex-wrap items-end gap-3">
           <div className="max-[359px]:w-full max-[359px]:min-w-0 min-w-[8rem] flex-1">
             <label className="label" htmlFor="plan-token">{tr("Token")}</label>
@@ -2011,12 +2289,20 @@ export default function MerchantPage() {
               className="input"
               placeholder={tr("Pro Monthly")}
               value={name}
-              onChange={(e) => setName(e.target.value)}
-              aria-invalid={nameTooLong}
-              aria-describedby={nameTooLong ? "plan-name-error" : undefined}
+              onChange={(e) => {
+                setName(e.target.value);
+                setNameTouched(true);
+              }}
+              onBlur={() => setNameTouched(true)}
+              aria-invalid={showNameError}
+              aria-describedby={showNameError ? "plan-name-error" : undefined}
             />
-            {nameTooLong && (
-              <p id="plan-name-error" role="alert" className="mt-1 text-sm text-danger">{tr("Too long —")}{" "}{MAX_NAME_LEN}{" "}{tr("bytes maximum.")}</p>
+            {showNameError && (
+              <InlineError id="plan-name-error">
+                {nameError === "Enter a plan name."
+                  ? tr("Enter a plan name.")
+                  : `${tr("Too long —")} ${MAX_NAME_LEN} ${tr("bytes maximum.")}`}
+              </InlineError>
             )}
           </div>
           <div className="max-[359px]:w-full max-[359px]:min-w-0 min-w-[10rem] flex-1">
@@ -2125,7 +2411,7 @@ export default function MerchantPage() {
             type="button"
             className="btn-primary"
             disabled={
-              busy !== null || networkMismatch || nameTooLong || !priceCheck.ok || !periodCheck.ok
+              busy !== null || networkMismatch || showNameError || !priceCheck.ok || !periodCheck.ok
             }
             onClick={() => {
               // Publish the amounts the form already parsed rather than
@@ -2134,7 +2420,7 @@ export default function MerchantPage() {
               // would throw on a click the form had just said was fine. The
               // period is the same — the button cannot be clicked with an
               // unchecked one, and this narrowing is the proof of that.
-              if (!priceCheck.ok || !periodCheck.ok) return;
+              if (!priceCheck.ok || !periodCheck.ok || showNameError) return;
               void run("create", () =>
                 payflow.createPlan(address, signXdr, {
                   token: selectedToken,
@@ -2146,7 +2432,9 @@ export default function MerchantPage() {
                   // would fail every publish.
                   ...(trialSupported ? { trial } : {}),
                 }),
-              );
+              ).then((ok) => {
+                if (ok) setDuplicatingFrom(null);
+              });
             }}
           >
             {busy === "create" ?tr("Publishing…") :tr("Publish plan")}
@@ -2156,7 +2444,7 @@ export default function MerchantPage() {
               type="button"
               className="btn-secondary"
               disabled={
-                busy !== null || networkMismatch || nameTooLong || !priceCheck.ok || !periodCheck.ok
+                busy !== null || networkMismatch || showNameError || !priceCheck.ok || !periodCheck.ok
               }
               onClick={() => {
                 if (!priceCheck.ok || !periodCheck.ok) return;
@@ -2220,6 +2508,14 @@ export default function MerchantPage() {
               >{tr("Public page")}</Link>
               <CopyButton value={publicUrl} label={tr("public page link")} />
             </div>
+            <button
+              type="button"
+              className="btn-ghost whitespace-nowrap"
+              disabled={exportingPlans || plans === null || plans.length === 0 || networkMismatch}
+              onClick={() => exportPlansCsv()}
+            >
+              {exportingPlans ? tr("Exporting…") : tr("Export plans")}
+            </button>
             {(plans ?? []).some((p) => p.active) && !busy && !networkMismatch && deactivateAllProgress === null && (
               <button
                 type="button"
@@ -2366,6 +2662,7 @@ export default function MerchantPage() {
               // show misleading zeros.
               const hasRevenue = stats?.total_collected !== undefined;
               const openCount = countOpenMandates(p.id, mandates, stats?.subscriber_count);
+              const subscriberCountLoading = mandates === null || statsLoading;
               const usdEstimate =
                 meta.symbol === "XLM" && xlmPrice
                   ? formatUsdString(formatUsdEstimate(p.amount, xlmPrice.price, xlmPrice.decimals, meta.decimals))
@@ -2391,7 +2688,7 @@ export default function MerchantPage() {
                 >
                   <div>
                     <div className="flex items-center gap-2">
-                      <span className="font-medium">{p.name ||tr("Plan #{0}", { "0": p.id })}</span>
+                      <span id={`plan-card-name-${p.id}`} className="font-medium">{p.name ||tr("Plan #{0}", { "0": p.id })}</span>
                       <Badge status={p.active ? "Active" : "Paused"} />
                       {trialBadge(p) && (
                         <span className="rounded-full bg-accent/15 px-2 py-0.5 text-xs font-medium text-accent">
@@ -2411,6 +2708,10 @@ export default function MerchantPage() {
                         </span>
                       )}
                       {formatPeriod(p.period)}
+                    </div>
+                    <div className="mt-1 flex flex-wrap items-center gap-1 text-xs text-muted">
+                      <span>{tr("Charges settle to")}</span>
+                      <PayoutAddress value={p.merchant} />
                     </div>
                     {/* Per-plan stats: subscriber count always shown when
                         readable; total collected and cancellations only when
@@ -2456,12 +2757,6 @@ export default function MerchantPage() {
                     ) : null}
                   </div>
                   <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      className="btn-ghost text-xs"
-                      onClick={() => duplicatePlan(p)}
-                      aria-label={tr("Duplicate plan {0}", { "0": p.name || `#${p.id}` })}
-                    >{tr("Duplicate")}</button>
                     {renameSupport && (
                       <button
                         type="button"
@@ -2474,6 +2769,13 @@ export default function MerchantPage() {
                         aria-label={tr("Edit name of plan {0}", { "0": p.name || `#${p.id}` })}
                       >{tr("Edit name")}</button>
                     )}
+                    <button
+                      type="button"
+                      className="btn-ghost text-xs"
+                      disabled={busy !== null}
+                      aria-describedby={`plan-card-name-${p.id}`}
+                      onClick={() => duplicatePlan(p)}
+                    >{tr("Duplicate")}</button>
                     <button
                       type="button"
                       className="btn-ghost text-xs"
@@ -2522,11 +2824,17 @@ export default function MerchantPage() {
                       danger
                       error={error ?? undefined}
                     >
-                      <p className="text-sm text-muted">{tr("This plan has")}{" "}
-                        <strong className="text-foreground font-semibold">
-                          {openCount === 1 ?tr("1 open subscription") :tr("{0} open subscriptions", { "0": openCount })}
-                        </strong>{tr(". Existing subscribers will continue to be billed on schedule until their subscriptions are individually ended or cancelled. New subscribers will no longer be able to subscribe to this plan.")}
-                      </p>
+                      {subscriberCountLoading ? (
+                        <p role="status" className="text-sm text-muted">
+                          {tr("Loading subscriber count…")}
+                        </p>
+                      ) : (
+                        <p className="text-sm text-muted">{tr("This plan has")}{" "}
+                          <strong className="text-foreground font-semibold">
+                            {openCount === 1 ?tr("1 open subscription") :tr("{0} open subscriptions", { "0": openCount })}
+                          </strong>{tr(". Existing subscribers will continue to be billed on schedule until their subscriptions are individually ended or cancelled. New subscribers will no longer be able to subscribe to this plan.")}
+                        </p>
+                      )}
                     </ConfirmDialog>
                   )}
                   {renameFor === p.id && (() => {
@@ -2702,6 +3010,22 @@ export default function MerchantPage() {
                 {monthlyExporting ? tr("Exporting…") : tr("Download monthly revenue summary")}
               </button>
             )}
+            {subscribersTab === "all" && (
+              <button
+                type="button"
+                className="btn-ghost mono text-sm"
+                disabled={
+                  exportingActiveMandates ||
+                  !(mandates ?? []).some((m) => m.status === "Active") ||
+                  networkMismatch
+                }
+                onClick={() => exportActiveMandatesCsv()}
+              >
+                {exportingActiveMandates
+                  ? tr("Exporting…")
+                  : tr("Export active mandates")}
+              </button>
+            )}
           </div>
         }
       >
@@ -2712,6 +3036,60 @@ export default function MerchantPage() {
           aria-labelledby="subscribers-all-tab"
           hidden={subscribersTab !== "all"}
         >
+        {atRiskByMandate.size > 0 && (
+          <div className="mb-3">
+            <Notice tone="warn">
+              {tr("{0} mandates have repeated failed charges and need follow-up.", { "0": atRiskByMandate.size })}
+            </Notice>
+          </div>
+        )}
+        {mandates !== null && mandates.length > 0 && (
+          <div className="mb-3 flex flex-wrap items-end gap-3 rounded-lg border border-edge p-3">
+            <div className="min-w-[10rem]">
+              <label className="label" htmlFor="subscriber-plan-filter">{tr("Plan")}</label>
+              <select
+                id="subscriber-plan-filter"
+                className="input py-1 text-sm"
+                value={subscriberPlan}
+                onChange={(e) => setSubscriberPlan(e.target.value)}
+              >
+                <option value="all">{tr("All plans")}</option>
+                {subscriberPlanOptions.map(([id, label]) => (
+                  <option key={id} value={String(id)}>{label} (#{id})</option>
+                ))}
+              </select>
+            </div>
+            <div className="min-w-[9rem]">
+              <label className="label" htmlFor="subscriber-status-filter">{tr("Status")}</label>
+              <select
+                id="subscriber-status-filter"
+                className="input py-1 text-sm"
+                value={subscriberStatus}
+                onChange={(e) => setSubscriberStatus(e.target.value as SubscriberStatusFilter)}
+              >
+                <option value="all">{tr("All statuses")}</option>
+                <option value="active">{tr("Active")}</option>
+                <option value="cancelled">{tr("Cancelled")}</option>
+              </select>
+            </div>
+            <span className="text-xs text-muted" role="status" aria-live="polite">
+              {tr("Showing {0} of {1} subscribers", {
+                "0": filteredMandates.length,
+                "1": mandates.length,
+              })}
+            </span>
+            {subscriberFiltersActive && (
+              <button
+                type="button"
+                className="btn-ghost text-sm"
+                onClick={() => {
+                  setSubscriberPlan("all");
+                  setSubscriberStatus("all");
+                }}
+              >{tr("Clear filters")}</button>
+            )}
+          </div>
+        )}
         {mandates !== null && mandates.length > 0 && (
           <div className="mb-3 flex flex-wrap items-center gap-3 rounded-lg border border-edge p-3">
             <span className="text-sm text-muted" aria-live="polite">
@@ -2721,8 +3099,8 @@ export default function MerchantPage() {
               <input
                 type="checkbox"
                 className="h-4 w-4 accent-accent"
-                checked={mandates.length > 0 && mandates.every((m) => exportSelected.has(m.id))}
-                onChange={() => toggleExportSelectAll(mandates.map((m) => m.id))}
+                checked={filteredMandates.length > 0 && filteredMandates.every((m) => exportSelected.has(m.id))}
+                onChange={() => toggleExportSelectAll(filteredMandates.map((m) => m.id))}
                 aria-label={tr("Select all subscribers for export")}
               />
               {tr("Select all")}
@@ -2739,7 +3117,7 @@ export default function MerchantPage() {
             </button>
           </div>
         )}
-        {mandates !== null && mandates.some(endable) && (
+        {mandates !== null && filteredMandates.some(endable) && (
           <div className="mb-3 flex flex-wrap items-center gap-3 rounded-lg border border-edge p-3">
             <span className="text-sm text-muted" aria-live="polite">
               {selected.size} selected
@@ -2748,9 +3126,9 @@ export default function MerchantPage() {
               type="button"
               className="btn-ghost"
               disabled={busy !== null}
-              onClick={() => toggleSelectAll(mandates.filter(endable).map((m) => m.id))}
+              onClick={() => toggleSelectAll(filteredMandates.filter(endable).map((m) => m.id))}
             >
-              {mandates.filter(endable).every((m) => selected.has(m.id))
+              {filteredMandates.filter(endable).every((m) => selected.has(m.id))
                 ? "Clear selection"
                 : "Select all"}
             </button>
@@ -2806,9 +3184,23 @@ export default function MerchantPage() {
               ) : undefined
             }
           >{tr("Share your public page link so anyone can open a mandate against your plans. New subscribers appear here with their vault funding at a glance.")}</Empty>
+        ) : filteredMandates.length === 0 ? (
+          <Empty
+            title={tr("No subscribers match these filters")}
+            action={
+              <button
+                type="button"
+                className="btn-ghost"
+                onClick={() => {
+                  setSubscriberPlan("all");
+                  setSubscriberStatus("all");
+                }}
+              >{tr("Reset filters")}</button>
+            }
+          >{tr("No subscriber matches the selected plan and status. Clear the filters to see every subscriber.")}</Empty>
         ) : (
           <VirtualList
-            items={mandates}
+            items={filteredMandates}
             threshold={100}
             itemHeight={160}
             keyExtractor={(m) => m.id}
@@ -2822,10 +3214,15 @@ export default function MerchantPage() {
               const short = funding.status === "short";
               const badge = discountBadge(m);
               const remaining = remainingDiscountCharges(m);
+              const risk = atRiskByMandate.get(m.id) ?? null;
               return (
                 <div
                   key={m.id}
-                  className="rounded-lg border border-edge p-4"
+                  className={
+                    risk
+                      ? "rounded-lg border border-danger/50 bg-danger/5 p-4"
+                      : "rounded-lg border border-edge p-4"
+                  }
                 >
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div>
@@ -2860,6 +3257,11 @@ export default function MerchantPage() {
                         </Link>
                         <AddressDisplay value={m.subscriber} />
                         <Badge status={m.status} />
+                        {risk && (
+                          <span className="rounded-full bg-danger/15 px-2 py-0.5 text-xs font-medium text-danger">
+                            {tr("At risk — {0} failed charges in a row", { "0": risk.failureStreak })}
+                          </span>
+                        )}
                         {badge && (
                           <span className="rounded-full bg-accent/15 px-2 py-0.5 text-xs font-medium text-accent">
                             {badge}
@@ -2897,6 +3299,12 @@ export default function MerchantPage() {
                               :tr(" — {0} discounted charge{1} left", { "0": remaining, "1": remaining === 1 ? "" :tr("s") })}
                           .
                         </div>
+                      )}
+                      {risk && (
+                        <p className="mt-1 text-xs text-danger">
+                          {tr("Repeated charge failures — follow up with the subscriber.")}
+                          {risk.lastErrorMessage ? ` ${translateMessage(risk.lastErrorMessage)}` : ""}
+                        </p>
                       )}
                       <div className="mt-1 text-xs font-medium">
                         {balance === null ? (
@@ -3136,8 +3544,14 @@ export default function MerchantPage() {
           ) : unpaidMandates.length === 0 ? (
             <Empty title={tr("All subscribers are funded")}>{tr("Every active mandate due for charging has sufficient vault balance. Subscribers with insufficient funds will appear here.")}</Empty>
           ) : (
-            <div className="space-y-3">
-              {unpaidMandates.map((unpaid) => {
+            <VirtualList
+              items={unpaidMandates}
+              threshold={100}
+              itemHeight={180}
+              keyExtractor={(unpaid) => unpaid.mandate.id}
+              listAriaLabel="Unpaid subscribers"
+              className="space-y-3"
+              renderItem={(unpaid) => {
                 const m = unpaid.mandate;
                 const meta = metaFor(metas, m.token ?? config.contracts.token);
                 const badge = discountBadge(m);
@@ -3197,8 +3611,8 @@ export default function MerchantPage() {
                     </div>
                   </div>
                 );
-              })}
-            </div>
+              }}
+            />
           )}
         </div>
       </Panel>

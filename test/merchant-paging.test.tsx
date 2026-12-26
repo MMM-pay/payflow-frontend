@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import MerchantPage from "@/app/merchant/page";
 import type { ApiMandate } from "@/lib/api";
 
@@ -171,6 +171,26 @@ describe("MerchantPage subscriber paging", () => {
     const ids = screen.getAllByRole("article").map((node) => node.textContent);
     expect(ids).toHaveLength(TOTAL);
     expect(new Set(ids).size).toBe(TOTAL);
+  });
+
+  it("virtualizes a large unpaid subscriber list (#288)", async () => {
+    const past = Math.floor(Date.now() / 1000) - 86_400;
+    payflowMock.vaultBalance.mockResolvedValue(0n);
+    apiMock.unpaidMandates.mockResolvedValue({
+      unpaid: Array.from({ length: 150 }, (_, i) =>
+        apiMandate(1000 + i),
+      ).map((m) => ({ ...m, next_charge: past })),
+    });
+
+    render(<MerchantPage />);
+    fireEvent.click(await screen.findByRole("tab", { name: /^Unpaid/ }));
+
+    const feed = await screen.findByRole("feed", { name: "Unpaid subscribers" });
+    const rows = within(feed).getAllByRole("article");
+    expect(rows.length).toBeGreaterThanOrEqual(5);
+    expect(rows.length).toBeLessThan(40);
+    expect(rows[0]?.getAttribute("aria-setsize")).toBe("150");
+    expect(screen.getByText(/Showing 150 items in Unpaid subscribers/)).toBeTruthy();
   });
 
   it("does not duplicate a row that the index returns in two pages", async () => {
