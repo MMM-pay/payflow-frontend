@@ -65,6 +65,16 @@ async function fetchPlanDetail(planId: number): Promise<PlanDetail> {
 
   if (!plan) return { plan: null, direct, charges: [] };
 
+  // The charge history is supporting detail: a plan that was found must still
+  // render when its mandates or charges cannot be read, otherwise the page
+  // answers 404 for a plan that exists.
+  const found = plan;
+  const charges = await planChargeRows(found).catch(() => [] as PlanCharge[]);
+  return { plan: found, direct, charges };
+}
+
+/** Recent charges across a plan's mandates, newest first. */
+async function planChargeRows(plan: ApiPlan): Promise<PlanCharge[]> {
   let mandates: ApiMandate[] = [];
   const mandatesRes = await api.mandatesFor(plan.merchant);
   if (mandatesRes) {
@@ -84,7 +94,7 @@ async function fetchPlanDetail(planId: number): Promise<PlanDetail> {
     }
   }
   rows.sort((a, b) => b.ledger - a.ledger);
-  return { plan, direct, charges: rows.slice(0, 20) };
+  return rows.slice(0, 20);
 }
 
 /**
