@@ -19,6 +19,7 @@ import { checkChargeLimit, subscribeReadiness } from "@/lib/subscribe-confirmati
 import { SIGNATURE_CANCELLED_MESSAGE } from "@/lib/signature-error";
 import {
   AddressLink,
+  Breadcrumbs,
   Empty,
   MerchantAccount,
   Notice,
@@ -170,6 +171,13 @@ function MerchantCatalogue() {
   return (
     <div className="space-y-6">
       <div>
+        <Breadcrumbs
+          items={[
+            { label: "Home", href: "/" },
+            { label: "Merchant", href: `/m/?address=${merchant}` },
+            { label: merchant },
+          ]}
+        />
         <h1 className="text-2xl font-semibold tracking-tight">
           <MerchantAccount value={merchant} />
         </h1>

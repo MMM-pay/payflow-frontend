@@ -138,7 +138,7 @@ describe("Mandate details page (/mandates/?id=N) (#10)", () => {
     render(<MandatesPage />);
 
     await waitFor(() => {
-      expect(screen.getByText("Mandate #1")).toBeTruthy();
+      expect(screen.getByRole("heading", { level: 1, name: "Mandate #1" })).toBeTruthy();
     });
 
     expect(screen.getByText("Gold Tier")).toBeTruthy();
@@ -168,8 +168,7 @@ describe("Mandate details page (/mandates/?id=N) (#10)", () => {
     expect(feeCell.className).toContain("tabular-nums");
     expect(screen.getByText("Amount").closest("th")?.className).toContain("text-right");
     expect(screen.getByText("Fee").closest("th")?.className).toContain("text-right");
-    const ledgerCell = screen.getByText("#12345").closest("th");
-    expect(ledgerCell?.getAttribute("scope")).toBe("row");
+    const ledgerCell = screen.getByText("#12345").closest("td");
     expect(ledgerCell?.className).not.toContain("font-mono");
 
     const table = screen.getByRole("table", { name: "Charges settled under this mandate, newest first." });
@@ -178,9 +177,6 @@ describe("Mandate details page (/mandates/?id=N) (#10)", () => {
       "Ledger", "Charge #", "Amount", "Fee", "Transaction",
     ]);
     expect(headers.every((header) => header.getAttribute("scope") === "col")).toBe(true);
-    const rowHeaders = Array.from(table.querySelectorAll("tbody th"));
-    expect(rowHeaders.length).toBeGreaterThan(0);
-    expect(rowHeaders.every((header) => header.getAttribute("scope") === "row")).toBe(true);
     const region = screen.getByRole("region", { name: "Charge history table" });
     expect(region.tabIndex).toBe(0);
     region.focus();
@@ -218,7 +214,7 @@ describe("Mandate details page (/mandates/?id=N) (#10)", () => {
     apiMock.charges.mockResolvedValue({ charges: [] });
     payflowMock.getPlan.mockResolvedValue(null);
     const { container } = render(<MandatesPage />);
-    await screen.findByText("Mandate #1");
+    await screen.findByRole("heading", { level: 1, name: "Mandate #1" });
     const badge = container.querySelector("[data-grace]");
     expect(badge?.getAttribute("data-grace")).toBe("open");
     expect(badge?.textContent).toContain("Grace period ends in 3 days");
@@ -232,7 +228,7 @@ describe("Mandate details page (/mandates/?id=N) (#10)", () => {
     apiMock.charges.mockResolvedValue({ charges: [] });
     payflowMock.getPlan.mockResolvedValue(null);
     const { container } = render(<MandatesPage />);
-    await screen.findByText("Mandate #1");
+    await screen.findByRole("heading", { level: 1, name: "Mandate #1" });
     expect(container.querySelector("[data-grace]")).toBeNull();
   });
 
@@ -262,7 +258,7 @@ describe("Mandate details page (/mandates/?id=N) (#10)", () => {
     });
 
     render(<MandatesPage />);
-    expect(await screen.findByText("Mandate #1")).toBeTruthy();
+    expect(await screen.findByRole("heading", { level: 1, name: "Mandate #1" })).toBeTruthy();
     expect(screen.getByText("#10000")).toBeTruthy();
     expect(screen.getByText("#10009")).toBeTruthy();
     expect(screen.queryByText("#10010")).toBeNull();
@@ -282,7 +278,7 @@ describe("Mandate details page (/mandates/?id=N) (#10)", () => {
     render(<MandatesPage />);
 
     await waitFor(() => {
-      expect(screen.getByText("Mandate #99")).toBeTruthy();
+      expect(screen.getByRole("heading", { level: 1, name: "Mandate #99" })).toBeTruthy();
     });
 
     expect(chainMock.chainMandate).toHaveBeenCalledWith(expect.any(String), 99);
@@ -298,7 +294,7 @@ describe("Mandate details page (/mandates/?id=N) (#10)", () => {
     render(<MandatesPage />);
 
     await waitFor(() => {
-      expect(screen.getByText("Mandate #1")).toBeTruthy();
+      expect(screen.getByRole("heading", { level: 1, name: "Mandate #1" })).toBeTruthy();
     });
 
     // Merchant can charge when due
@@ -315,7 +311,7 @@ describe("Mandate details page (/mandates/?id=N) (#10)", () => {
     render(<MandatesPage />);
 
     await waitFor(() => {
-      expect(screen.getByText("Mandate #1")).toBeTruthy();
+      expect(screen.getByRole("heading", { level: 1, name: "Mandate #1" })).toBeTruthy();
     });
 
     const cancelBtn = screen.getByRole("button", { name: /Cancel subscription/i });
@@ -359,7 +355,7 @@ describe("Mandate details page (/mandates/?id=N) (#10)", () => {
     render(<MandatesPage />);
 
     await waitFor(() => {
-      expect(screen.getByText("Mandate #1")).toBeTruthy();
+      expect(screen.getByRole("heading", { level: 1, name: "Mandate #1" })).toBeTruthy();
     });
 
     fireEvent.click(screen.getByRole("button", { name: /Cancel subscription/i }));

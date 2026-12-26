@@ -20,13 +20,12 @@ import { useWallet } from "@/lib/wallet";
 
 import { AddressDisplay } from "@/components/AddressDisplay";
 import { PayoutAddress } from "@/components/PayoutAddress";
-import { Badge, Empty, Notice, Panel, SkeletonPlanDetail, TimeAgo, TxLink } from "@/components/ui";
+import { AddressLink, Badge, Breadcrumbs, Empty, Notice, Panel, SkeletonPlanDetail, TimeAgo, TxLink } from "@/components/ui";
 import { Money } from "@/components/Money";
 import { InfoTip } from "@/components/Tooltip";
 import { SignatureRejectedNotice } from "@/components/SignatureRejectedNotice";
 import { cursorPage, TABLE_PAGE_SIZE } from "@/lib/pagination";
 import { metaFor, useTokenMetas } from "@/lib/token";
-import { routes } from "@/lib/routes";
 
 const PaginationControl = lazy(() =>
   import("@/components/Pagination").then((module) => ({
@@ -240,6 +239,13 @@ export function PlanPageClient({ planId }: PlanPageClientProps) {
 
   return (
     <div className="space-y-6">
+      <Breadcrumbs
+        items={[
+          { label: "Home", href: "/" },
+          { label: "Merchant", href: `/m/?address=${plan.merchant}` },
+          { label: plan.name || tr("Plan #{0}", { "0": plan.id }) },
+        ]}
+      />
       {direct && (
         <Notice tone="info">{tr("Reading this plan directly from the contract — the indexer is not reachable, so charge history may be incomplete.")}</Notice>
       )}
@@ -346,7 +352,7 @@ export function PlanPageClient({ planId }: PlanPageClientProps) {
               <tbody>
                 {visibleCharges.map((c) => (
                   <tr key={c.txHash} className="border-t border-edge">
-                    <th scope="row" className="py-2 text-start font-normal">{c.mandateId}</th>
+                    <th scope="row" className="py-2 font-normal text-start">{c.mandateId}</th>
                     <td className="py-2">
                       <AddressDisplay value={c.subscriber} />
                     </td>
@@ -403,7 +409,7 @@ export function PlanPageClient({ planId }: PlanPageClientProps) {
 
       <Panel id="plan-subscribe" title={tr("Subscribe to this plan")}>
         <p className="text-sm text-muted">{tr("Open a mandate against this plan. Fund your vault on the")}{" "}
-          <Link href={routes.account()} className="text-accent hover:underline">{tr("account page")}</Link>{" "}{tr("first, or charges will fail for lack of balance.")}</p>
+          <Link href="/account" className="text-accent hover:underline">{tr("account page")}</Link>{" "}{tr("first, or charges will fail for lack of balance.")}</p>
         {unavailable && <p id="plan-availability" className="text-sm text-muted">{unavailable}</p>}
         {readiness.walletReason && (
           <p id="plan-wallet-reason" className="mt-1 text-xs text-muted">

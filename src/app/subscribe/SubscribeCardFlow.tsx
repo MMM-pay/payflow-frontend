@@ -16,6 +16,8 @@ import { SIGNATURE_CANCELLED_MESSAGE } from "@/lib/signature-error";
 import { SignatureRejectedNotice } from "@/components/SignatureRejectedNotice";
 import { DepositCoverageInput } from "@/components/DepositCoverageInput";
 import { Notice, TxLink } from "@/components/ui";
+import { TransactionProgress } from "@/components/TransactionProgress";
+import { useTransactionProgress } from "@/lib/useTransactionProgress";
 
 export function SubscribeCardFlow({
   plan,
@@ -35,6 +37,8 @@ export function SubscribeCardFlow({
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Step-by-step feedback for the one wallet transaction this card runs (#512).
+  const progress = useTransactionProgress();
   // The amount of the attempt the wallet rejected, so Retry can repeat it
   // without making the subscriber re-enter it.
   const [rejectedAmount, setRejectedAmount] = useState<bigint | null>(null);
@@ -134,6 +138,7 @@ export function SubscribeCardFlow({
     setBusy(true);
     setError(null);
     setDone(null);
+    progress.start();
     setRejectedAmount(depositAmount);
 
     try {
@@ -146,13 +151,22 @@ export function SubscribeCardFlow({
         throw new Error(tr("Wallet changed. Check your wallet and try again."));
       }
 
-      const tx = await payflow.subscribe(address, signXdr, plan.id, Number(depositAmount));
+      const tx = await payflow.subscribe(
+        address,
+        progress.trackSigner(signXdr),
+        plan.id,
+        Number(depositAmount),
+      );
+      progress.succeed();
       setDone(tx);
       clearSubscribeDraft(plan.id);
       setRejectedAmount(null);
       await checkCancelledMandate();
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      const message = err instanceof Error ? err.message : String(err);
+      // The step list shows the failure inline, on the step that failed.
+      progress.fail(message);
+      setError(message);
     } finally {
       setBusy(false);
     }
@@ -164,6 +178,7 @@ export function SubscribeCardFlow({
 
   return (
     <div className="space-y-4">
+      <TransactionProgress step={progress.step} stepError={progress.stepError} />
       {/* A wallet rejection is the subscriber's own choice, not a failure, so
           it gets a plain notice with a retry rather than an error. */}
       {error === SIGNATURE_CANCELLED_MESSAGE && rejectedAmount !== null ? (

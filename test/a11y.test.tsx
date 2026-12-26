@@ -354,7 +354,9 @@ describe("automated accessibility checks (#183)", () => {
 
   it("covers the plan page", async () => {
     const { container } = render(<PlanPageClient planId="42" />);
-    await screen.findByText("Pro Monthly");
+    // The plan name is both the heading and the breadcrumb's current page, so
+    // wait on the heading specifically.
+    await screen.findByRole("heading", { name: "Pro Monthly" });
     await expectNoSeriousViolations(container);
   });
 
