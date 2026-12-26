@@ -7,7 +7,6 @@ import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react"
 import Link from "next/link";
 import { api, type ApiMandate, type ApiPlan } from "@/lib/api";
 import { chainMandatesFor, chainPlans, planChargeRow, type PlanCharge } from "@/lib/chain";
-import { downloadReceipt } from "@/lib/receipt";
 import { takePlanDetail } from "@/lib/plan-prefetch";
 import { planAvailability } from "@/lib/availability";
 import { checkChargeLimit, subscribeReadiness } from "@/lib/subscribe-confirmation";
@@ -366,7 +365,7 @@ export function PlanPageClient({ planId }: PlanPageClientProps) {
                       <button
                         type="button"
                         className="btn-ghost text-xs"
-                        onClick={() => void downloadReceipt({
+                        onClick={() => void import("@/lib/receipt").then(({ downloadReceipt }) => downloadReceipt({
                           txHash: c.txHash,
                           mandateId: Number(c.mandateId),
                           date: new Date(c.ledger * 1000).toISOString(),
@@ -383,7 +382,7 @@ export function PlanPageClient({ planId }: PlanPageClientProps) {
                           period: plan.period,
                           planId: plan.id,
                           source: "api"
-                        })}
+                        }))}
                       >
                         {tr("Download receipt")}
                       </button>
