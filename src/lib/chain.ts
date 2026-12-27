@@ -122,40 +122,6 @@ export function mandateToApi(mandate: Mandate): ApiMandate {
   };
 }
 
-/**
- * Whether the contract exposes `set_max_charges`, so the account page can
- * show the Edit cap control only when the contract can honour it. Exported for
- * tests.
- */
-export function supportsSetMaxCharges(): boolean {
-  return typeof payflow.setMaxCharges === "function";
-}
-
-/**
- * Validate a new charge cap before signing. Returns the cap as a bigint on
- * success, or a message explaining why it cannot be used. Amounts stay in
- * the smallest unit; no floating point is ever involved. Exported for tests.
- */
-export type CapResult = { ok: true; value: bigint } | { ok: false; error: string };
-
-export function validateMaxCharges(raw: string, chargesMade: number): CapResult {
-  const trimmed = raw.trim();
-  if (!/^\d+$/.test(trimmed)) {
-    return { ok: false, error: "Enter a whole number of charges." };
-  }
-  const value = BigInt(trimmed);
-  if (value <= 0n) {
-    return { ok: false, error: "The cap must be at least 1." };
-  }
-  if (value < BigInt(chargesMade)) {
-    return {
-      ok: false,
-      error: `The cap cannot be below the ${chargesMade} charges already made.`,
-    };
-  }
-  return { ok: true, value };
-}
-
 async function settledValues<T>(promises: Promise<T>[]): Promise<T[]> {
   const results = await Promise.allSettled(promises);
   return results.flatMap((r) => (r.status === "fulfilled" ? [r.value] : []));
@@ -401,9 +367,9 @@ export interface EndSummary {
 
 /**
  * Summarise a batch of end outcomes for the UI. Pure, so it can be tested
- * without rendering React. Exported for tests.
+ * without rendering React.
  */
-export function summarizeEnds(total: number, outcomes: EndOutcome[]): EndSummary {
+function summarizeEnds(total: number, outcomes: EndOutcome[]): EndSummary {
   const succeeded = outcomes.filter((o) => o.ok).length;
   const failed = outcomes.length - succeeded;
   const firstError = outcomes.find((o) => !o.ok);

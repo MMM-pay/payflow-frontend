@@ -9,6 +9,7 @@ import {
   TOO_LONG_MESSAGE,
   checkCustomPeriod,
   checkPeriodSeconds,
+  periodPickerFor,
   unitFor,
   unitLabel,
 } from "@/lib/period";
@@ -174,5 +175,24 @@ describe("checkPeriodSeconds", () => {
   it("leaves the picker's sentinel distinct from every preset", () => {
     expect(CUSTOM_PERIOD).toBe("custom");
     expect(PERIOD_PRESETS.some((p) => String(p.value) === CUSTOM_PERIOD)).toBe(false);
+  });
+});
+
+
+describe("periodPickerFor (#196)", () => {
+  it("selects a preset that matches the period exactly", () => {
+    expect(periodPickerFor(2_592_000)).toEqual({ preset: "2592000" });
+    expect(periodPickerFor(60)).toEqual({ preset: "60" });
+  });
+
+  it("uses the largest whole unit for a custom period", () => {
+    expect(periodPickerFor(21 * 86_400)).toEqual({ preset: CUSTOM_PERIOD, count: "3", unit: "week" });
+    expect(periodPickerFor(14 * 86_400)).toEqual({ preset: CUSTOM_PERIOD, count: "2", unit: "week" });
+  });
+
+  it("returns null for invalid or unrepresentable periods", () => {
+    expect(periodPickerFor(0)).toBeNull();
+    expect(periodPickerFor(Number.NaN)).toBeNull();
+    expect(periodPickerFor(90)).toBeNull();
   });
 });

@@ -26,9 +26,9 @@ export const E2E_WALLET_CONFIG_KEY = "__PAYFLOW_E2E_WALLET__";
 export const E2E_WALLET_PRODUCT_ID = "e2e-local";
 
 /** Name the kit's modal shows for this module. */
-export const E2E_WALLET_PRODUCT_NAME = "E2E test wallet";
+const E2E_WALLET_PRODUCT_NAME = "E2E test wallet";
 
-export interface E2EWalletConfig {
+interface E2EWalletConfig {
   /** Ed25519 secret key (`S...`) for the account the test acts as. */
   secret: string;
   /** Passphrase of the local network, so the stub can sign the right bytes. */

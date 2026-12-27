@@ -4,6 +4,7 @@ import { useI18n } from "@/i18n/provider";
 
 import Link from "next/link";
 import { GuideCard } from "@/components/ui";
+import { routes } from "@/lib/routes";
 
 /** Which of the four first steps a merchant has behind them. */
 export interface OnboardingState {
@@ -26,7 +27,7 @@ const STEPS: Step[] = [
     key: "fundWallet",
     title: "Fund your wallet",
     hint: "A contract write costs a fee, so the wallet needs a balance before anything can be published.",
-    href: "/account",
+    href: routes.account(),
   },
   {
     key: "publishPlan",

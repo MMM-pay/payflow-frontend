@@ -60,6 +60,15 @@ export interface Confirmation {
    * so a cap of N ends one period before the (N + 1)th would have fallen due.
    */
   lastChargeAt: number | null;
+  /** Amount of the first charge, in the token's smallest unit. */
+  firstChargeAmount: bigint;
+  /**
+   * Unix seconds of the second charge, or null when the plan has no usable
+   * period or the cap authorises only the first charge.
+   */
+  nextChargeAt: number | null;
+  /** Amount of the second charge, or null when there is no next charge. */
+  nextChargeAmount: bigint | null;
   /**
    * Gross total the cap authorises, or null when the mandate is open-ended.
    * A bigint like every other amount here: a cap can multiply past the range
@@ -108,6 +117,8 @@ export function confirmationFor({
   // than reporting an earlier "last" charge than the first.
   const period = Number.isFinite(plan.period) && plan.period > 0 ? plan.period : 0;
   const firstChargeAt = now + trial;
+  const hasNextCharge = period > 0 && (openEnded || limit >= 2);
+  const nextChargeAt = hasNextCharge ? firstChargeAt + period : null;
 
   return {
     gross,
@@ -120,6 +131,9 @@ export function confirmationFor({
     trialSeconds: trial,
     firstChargeAt,
     firstChargeDueNow: trial === 0,
+    firstChargeAmount: gross,
+    nextChargeAt,
+    nextChargeAmount: nextChargeAt === null ? null : gross,
     lastChargeAt: openEnded ? null : firstChargeAt + (limit - 1) * period,
     totalCommitment: openEnded ? null : gross * BigInt(limit),
   };
@@ -148,4 +162,42 @@ export function checkChargeLimit(raw: string | undefined): ChargeLimitCheck {
   const limit = Number(text);
   if (!Number.isSafeInteger(limit)) return { ok: false, message: CHARGE_LIMIT_MESSAGE };
   return { ok: true, limit };
+}
+
+interface SubscribeReadinessInput {
+  address: string | null | undefined;
+  networkMismatch: boolean;
+  planReason: string | null;
+  maxCharges: string | undefined;
+}
+
+/**
+ * What still blocks a subscribe button, in the order the subscriber should fix
+ * it. The button and its reasons are derived from the same check, so the two
+ * cannot disagree: an invalid cap, a missing wallet, a wrong network or an
+ * unavailable plan always disables the button and names itself.
+ */
+export function subscribeReadiness({
+  address,
+  networkMismatch,
+  planReason,
+  maxCharges,
+}: SubscribeReadinessInput) {
+  const walletReason = address ? null : "Connect a wallet first.";
+  const networkReason = networkMismatch
+    ? "Switch your wallet to the correct network first."
+    : null;
+  const chargeLimit = checkChargeLimit(maxCharges);
+  const limitReason = chargeLimit.ok ? null : chargeLimit.message;
+  const reasons = [walletReason, networkReason, planReason, limitReason].filter(
+    (reason): reason is string => reason !== null,
+  );
+  return {
+    ready: reasons.length === 0,
+    walletReason,
+    networkReason,
+    planReason,
+    chargeLimit,
+    reasons,
+  };
 }

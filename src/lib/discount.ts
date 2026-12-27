@@ -19,7 +19,7 @@ import { formatAmount, type TokenMeta } from "./format";
  */
 
 /** Basis points in 100%. Mirrors the protocol's own denominator. */
-export const BPS_DENOMINATOR = 10_000;
+const BPS_DENOMINATOR = 10_000;
 
 /**
  * The largest discount that can be set.
@@ -106,14 +106,6 @@ export function discountedAmount(amount: bigint, bps: number): bigint {
 }
 
 /** What a discount rate is worth, as a readable amount. */
-export function discountedAmountText(
-  amount: bigint,
-  bps: number,
-  meta: TokenMeta,
-): string {
-  return formatAmount(discountedAmount(amount, bps), meta);
-}
-
 /** A basis-point rate as a percentage, e.g. 2000 → "20%", 1250 → "12.5%". */
 export function formatDiscountBps(bps: number): string {
   if (!Number.isFinite(bps) || bps <= 0) return "0%";

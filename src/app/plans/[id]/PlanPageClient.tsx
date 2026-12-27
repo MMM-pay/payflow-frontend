@@ -7,8 +7,10 @@ import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react"
 import Link from "next/link";
 import { api, type ApiMandate, type ApiPlan } from "@/lib/api";
 import { chainMandatesFor, chainPlans, planChargeRow, type PlanCharge } from "@/lib/chain";
+import { takePlanDetail } from "@/lib/plan-prefetch";
 import { planAvailability } from "@/lib/availability";
-import { checkChargeLimit } from "@/lib/subscribe-confirmation";
+import { checkChargeLimit, subscribeReadiness } from "@/lib/subscribe-confirmation";
+import { SIGNATURE_CANCELLED_MESSAGE } from "@/lib/signature-error";
 import { config } from "@/lib/config";
 // The SDK-backed contract module loads on demand, so the Stellar SDK
 // stays out of this route's first-load bundle.
@@ -16,9 +18,11 @@ import { payflow } from "@/lib/lazy-payflow";
 import { useWallet } from "@/lib/wallet";
 
 import { AddressDisplay } from "@/components/AddressDisplay";
-import { AddressLink, Badge, Empty, Notice, Panel, SkeletonPlanDetail, TimeAgo, TxLink } from "@/components/ui";
+import { PayoutAddress } from "@/components/PayoutAddress";
+import { AddressLink, Badge, Breadcrumbs, Empty, Notice, Panel, SkeletonPlanDetail, TimeAgo, TxLink } from "@/components/ui";
 import { Money } from "@/components/Money";
 import { InfoTip } from "@/components/Tooltip";
+import { SignatureRejectedNotice } from "@/components/SignatureRejectedNotice";
 import { cursorPage, TABLE_PAGE_SIZE } from "@/lib/pagination";
 import { metaFor, useTokenMetas } from "@/lib/token";
 
@@ -48,8 +52,13 @@ export function PlanPageClient({ planId }: PlanPageClientProps) {
   const [maxCharges, setMaxCharges] = useState("");
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState<string | null>(null);
+  const [retryLimit, setRetryLimit] = useState<number | null>(null);
   const [feeBps, setFeeBps] = useState<number | null>(null);
   const [feeUnavailable, setFeeUnavailable] = useState(false);
+
+  const [cancelModalOpen, setCancelModalOpen] = useState(false);
+  const [activeMandatesCount, setActiveMandatesCount] = useState<number | null>(null);
+  const [cancelling, setCancelling] = useState(false);
 
   const [now, setNow] = useState(() => Math.floor(Date.now() / 1000));
   const visibleCharges = cursorPage(charges, chargesCursor);
@@ -93,43 +102,10 @@ export function PlanPageClient({ planId }: PlanPageClientProps) {
       return;
     }
     try {
-      let plan: ApiPlan | null = null;
-      let direct = false;
-      const plansRes = await api.plans();
-      if (plansRes) {
-        plan = plansRes.plans.find((p) => p.id === wanted) ?? null;
-      } else {
-        // No indexer: enumerate straight from the registry.
-        const fallback = await chainPlans(config.readSource);
-        plan = fallback.find((p) => p.id === wanted) ?? null;
-        direct = true;
-      }
-      setPlan(plan);
-      setDirect(direct);
-
-      if (plan) {
-        let mandates: ApiMandate[] = [];
-        const mandatesRes = await api.mandatesFor(plan.merchant);
-        if (mandatesRes) {
-          mandates = mandatesRes.mandates.filter((m) => m.plan_id === plan.id);
-        } else {
-          // No indexer: read mandates straight from the subscription contract.
-          const fallback = await chainMandatesFor(config.readSource, plan.merchant);
-          mandates = fallback.filter((m) => m.plan_id === plan.id);
-        }
-        const subscriberByMandate = new Map(mandates.map((m) => [m.id, m.subscriber]));
-        const settled = await Promise.allSettled(mandates.map((m) => api.charges(m.id)));
-        const rows: ChargeRow[] = [];
-        for (const r of settled) {
-          if (r.status === "fulfilled" && r.value) {
-            for (const c of r.value.charges) {
-              rows.push(planChargeRow(c, subscriberByMandate.get(c.mandate_id) ?? ""));
-            }
-          }
-        }
-        rows.sort((a, b) => b.ledger - a.ledger);
-        setCharges(rows.slice(0, 20));
-      }
+      const detail = await takePlanDetail(wanted);
+      setPlan(detail.plan);
+      setDirect(detail.direct);
+      setCharges(detail.charges);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -140,6 +116,43 @@ export function PlanPageClient({ planId }: PlanPageClientProps) {
   useEffect(() => {
     void load();
   }, [load]);
+
+  async function loadActiveMandatesCount() {
+    if (!plan) return;
+    try {
+      const res = await api.mandatesFor(plan.merchant);
+      if (res) {
+        const active = res.mandates.filter((m) => m.plan_id === plan.id && m.status === "Active");
+        setActiveMandatesCount(active.length);
+      } else {
+        const fallback = await chainMandatesFor(config.readSource, plan.merchant);
+        const active = fallback.filter((m) => m.plan_id === plan.id && m.status === "Active");
+        setActiveMandatesCount(active.length);
+      }
+    } catch {
+      setActiveMandatesCount(null);
+    }
+  }
+
+  async function handleCancelAllMandates() {
+    if (!plan || !address) return;
+    if (networkMismatch) {
+      setError(tr("Switch your wallet to the correct network first."));
+      return;
+    }
+    setCancelling(true);
+    setError(null);
+    try {
+      const ok = await api.cancelAllPlanMandates(address, plan.id);
+      if (!ok) throw new Error(tr("Could not deactivate mandates."));
+      setCancelModalOpen(false);
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setCancelling(false);
+    }
+  }
 
   if (loading) {
     return <SkeletonPlanDetail label={tr("Loading plan")} />;
@@ -157,9 +170,21 @@ export function PlanPageClient({ planId }: PlanPageClientProps) {
     ? "This plan is closed to new subscriptions."
     : availability.reason;
   const tokenMeta = metaFor(tokenMetas, plan.token);
-  const chargeLimitCheck = checkChargeLimit(maxCharges);
+  const readiness = subscribeReadiness({
+    address,
+    networkMismatch,
+    planReason: unavailable,
+    maxCharges,
+  });
+  const chargeLimitCheck = readiness.chargeLimit;
+  const reasonIds = [
+    readiness.walletReason ? "plan-wallet-reason" : null,
+    readiness.networkReason ? "plan-network-reason" : null,
+    unavailable ? "plan-availability" : null,
+    !chargeLimitCheck.ok ? "plan-charge-limit-error" : null,
+  ].filter((id): id is string => id !== null);
 
-  async function subscribe() {
+  async function subscribe(limitOverride?: number) {
     if (!address) {
       setError(tr("Connect a wallet first."));
       return;
@@ -173,11 +198,13 @@ export function PlanPageClient({ planId }: PlanPageClientProps) {
       setError(blocked);
       return;
     }
-    if (!chargeLimitCheck.ok) {
+    const check = checkChargeLimit(maxCharges);
+    const limit = limitOverride ?? (check.ok ? check.limit : null);
+    if (limit === null) {
       document.getElementById("plan-charge-limit")?.focus();
       return;
     }
-    const limit = chargeLimitCheck.limit;
+    setRetryLimit(limit);
     setBusy(true);
     setError(null);
     setDone(null);
@@ -200,6 +227,7 @@ export function PlanPageClient({ planId }: PlanPageClientProps) {
         return signXdr(xdr, description);
       }, subscribePlanId, limit);
       setDone(hash);
+      setRetryLimit(null);
       setMaxCharges("");
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -210,10 +238,26 @@ export function PlanPageClient({ planId }: PlanPageClientProps) {
 
   return (
     <div className="space-y-6">
+      <Breadcrumbs
+        items={[
+          { label: "Home", href: "/" },
+          { label: "Merchant", href: `/m/?address=${plan.merchant}` },
+          { label: plan.name || tr("Plan #{0}", { "0": plan.id }) },
+        ]}
+      />
       {direct && (
         <Notice tone="info">{tr("Reading this plan directly from the contract — the indexer is not reachable, so charge history may be incomplete.")}</Notice>
       )}
-      {error && <Notice tone="error" role="alert">{translateMessage(error)}</Notice>}
+      {error === SIGNATURE_CANCELLED_MESSAGE && retryLimit !== null ? (
+        <SignatureRejectedNotice
+          onRetry={() => {
+            setError(null);
+            void subscribe(retryLimit);
+          }}
+        />
+      ) : error ? (
+        <Notice tone="error" role="alert">{translateMessage(error)}</Notice>
+      ) : null}
       {done && (
         <Notice tone="ok" role="status">{tr("Subscribed. Transaction")}{" "}<TxLink hash={done} />
         </Notice>
@@ -232,8 +276,10 @@ export function PlanPageClient({ planId }: PlanPageClientProps) {
             <div className="text-sm text-muted">{formatPeriod(plan.period)}</div>
           </div>
           <div>
-            <span className="label">{tr("Merchant")}</span>
-            <AddressLink value={plan.merchant} />
+            <span className="label">{tr("Payout address")}</span>
+            <div className="text-sm text-muted">
+              <PayoutAddress value={plan.merchant} />
+            </div>
           </div>
           <div>
             <span className="label">{tr("Status")}</span>
@@ -299,12 +345,13 @@ export function PlanPageClient({ planId }: PlanPageClientProps) {
                   <th scope="col" className="text-muted text-right text-end">{tr("Fee")}</th>
                   <th scope="col" className="text-muted text-right text-end">{tr("Net")}</th>
                   <th scope="col" className="text-muted text-start">{tr("Tx hash")}</th>
+                  <th scope="col" className="text-muted text-end"><span className="sr-only">{tr("Receipt")}</span></th>
                 </tr>
               </thead>
               <tbody>
                 {visibleCharges.map((c) => (
                   <tr key={c.txHash} className="border-t border-edge">
-                    <td className="py-2">{c.mandateId}</td>
+                    <th scope="row" className="py-2 font-normal text-start">{c.mandateId}</th>
                     <td className="py-2">
                       <AddressDisplay value={c.subscriber} />
                     </td>
@@ -313,6 +360,32 @@ export function PlanPageClient({ planId }: PlanPageClientProps) {
                     <td className="py-2 text-right text-end font-mono tabular-nums">{c.net}{" "}{tokenMeta.symbol}</td>
                     <td className="py-2">
                       <TxLink hash={c.txHash} />
+                    </td>
+                    <td className="py-2 text-right text-end">
+                      <button
+                        type="button"
+                        className="btn-ghost text-xs"
+                        onClick={() => void import("@/lib/receipt").then(({ downloadReceipt }) => downloadReceipt({
+                          txHash: c.txHash,
+                          mandateId: Number(c.mandateId),
+                          date: new Date(c.ledger * 1000).toISOString(),
+                          timestamp: c.ledger * 1000,
+                          subscriber: c.subscriber,
+                          merchant: plan.merchant,
+                          gross: BigInt(Math.round(Number(c.amount) * 10**tokenMeta.decimals)),
+                          fee: BigInt(Math.round(Number(c.fee) * 10**tokenMeta.decimals)),
+                          net: BigInt(Math.round(Number(c.net) * 10**tokenMeta.decimals)),
+                          tokenMeta,
+                          chargeNumber: null,
+                          totalCharges: null,
+                          ledger: c.ledger,
+                          period: plan.period,
+                          planId: plan.id,
+                          source: "api"
+                        }))}
+                      >
+                        {tr("Download receipt")}
+                      </button>
                     </td>
                   </tr>
                 ))}
@@ -337,6 +410,16 @@ export function PlanPageClient({ planId }: PlanPageClientProps) {
         <p className="text-sm text-muted">{tr("Open a mandate against this plan. Fund your vault on the")}{" "}
           <Link href="/account" className="text-accent hover:underline">{tr("account page")}</Link>{" "}{tr("first, or charges will fail for lack of balance.")}</p>
         {unavailable && <p id="plan-availability" className="text-sm text-muted">{unavailable}</p>}
+        {readiness.walletReason && (
+          <p id="plan-wallet-reason" className="mt-1 text-xs text-muted">
+            {tr(readiness.walletReason)}
+          </p>
+        )}
+        {readiness.networkReason && (
+          <p id="plan-network-reason" className="mt-1 text-xs text-muted">
+            {tr(readiness.networkReason)}
+          </p>
+        )}
         <div className="flex flex-wrap items-end gap-3">
           <div className="max-[359px]:w-full max-[359px]:min-w-0 min-w-[12rem] flex-1">
             <label className="label" htmlFor="plan-charge-limit">{tr("Charge limit (0 = open-ended)")}</label>
@@ -355,7 +438,7 @@ export function PlanPageClient({ planId }: PlanPageClientProps) {
                 // reach Subscribe.
                 if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
                 e.preventDefault();
-                if (!busy && address && !networkMismatch && unavailable === null) {
+                if (!busy && readiness.ready) {
                   void subscribe();
                 }
               }}
@@ -369,8 +452,8 @@ export function PlanPageClient({ planId }: PlanPageClientProps) {
           <button
             type="button"
             className="btn-primary"
-            disabled={busy || !address || networkMismatch || unavailable !== null}
-            aria-describedby={unavailable ? "plan-availability" : undefined}
+            disabled={busy || !readiness.ready}
+            aria-describedby={reasonIds.length > 0 ? reasonIds.join(" ") : undefined}
             onClick={() => void subscribe()}
           >
             {busy
@@ -383,6 +466,66 @@ export function PlanPageClient({ planId }: PlanPageClientProps) {
           </button>
         </div>
       </Panel>
+
+      {plan.merchant && address && plan.merchant.toLowerCase() === address.toLowerCase() && (
+        <Panel title={tr("Merchant controls")}>
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div>
+              <p className="font-medium">{tr("Retire plan and deactivate mandates")}</p>
+              <p className="text-sm text-muted">
+                {tr("End all active mandates for this plan. This will stop future recurring charges for all subscribers.")}
+              </p>
+            </div>
+            <button
+              type="button"
+              className="btn-danger"
+              onClick={() => {
+                void loadActiveMandatesCount();
+                setCancelModalOpen(true);
+              }}
+            >
+              {tr("Deactivate all active mandates")}
+            </button>
+          </div>
+        </Panel>
+      )}
+
+      {cancelModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" role="dialog" aria-modal="true" aria-label={tr("Deactivate all active mandates for {0}", { "0": plan.name || tr("Plan #{0}", { "0": plan.id }) })}>
+          <div className="w-full max-w-md rounded-xl bg-surface p-6 shadow-xl space-y-4">
+            <h3 className="text-lg font-bold">{tr("Deactivate all active mandates?")}</h3>
+            <p className="text-sm text-muted">
+              {activeMandatesCount !== null
+                ? tr("Active mandates to cancel: {0}", { "0": activeMandatesCount })
+                : tr("This will immediately terminate all active mandates for plan #{0}. Subscribers will no longer be charged.", { "0": plan.id })}
+            </p>
+            {cancelling && (
+              <div className="flex items-center gap-3 text-sm text-muted">
+                <span className="h-4 w-4 animate-spin rounded-full border-2 border-accent border-t-transparent" />
+                {tr("Deactivating mandates… Please wait.")}
+              </div>
+            )}
+            <div className="flex justify-end gap-3 pt-2">
+              <button
+                type="button"
+                className="btn-ghost"
+                disabled={cancelling}
+                onClick={() => setCancelModalOpen(false)}
+              >
+                {tr("Cancel")}
+              </button>
+              <button
+                type="button"
+                className="btn-danger"
+                disabled={cancelling}
+                onClick={() => void handleCancelAllMandates()}
+              >
+                {cancelling ? tr("Deactivating…") : tr("Confirm deactivation")}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

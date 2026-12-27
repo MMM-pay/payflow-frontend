@@ -9,7 +9,9 @@ export function LanguagePicker() {
       <option value="en" lang="en" dir="ltr">English</option>
       <option value="fr" lang="fr" dir="ltr">Français</option>
       <option value="de" lang="de" dir="ltr">Deutsch</option>
+      <option value="es" lang="es" dir="ltr">Español</option>
       <option value="ar" lang="ar" dir="rtl">العربية</option>
+      <option value="pt" lang="pt-BR" dir="ltr">Português (BR)</option>
     </select>
   </label>;
 }

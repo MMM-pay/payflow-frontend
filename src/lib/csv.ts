@@ -170,7 +170,7 @@ export function buildMonthlyRevenueCsv(rows: MonthlyRevenueRow[]): string {
         .join(","),
     );
   }
-  return lines.join("\\n");
+  return lines.join("\n");
 }
 
 /** Filename for a monthly revenue summary export. */
@@ -248,6 +248,82 @@ export function buildSubscribersCsv(rows: SubscriberRow[]): string {
 /** Filename for a bulk subscriber export, dated so two exports do not collide. */
 export function subscribersFilename(address: string, date: string): string {
   return `payflow-subscribers-${shortAddress(address)}-${date}.csv`;
+}
+
+/** One plan row for the merchant's plan catalogue export. */
+export interface PlanRow {
+  /** On-chain plan id. */
+  planId: number;
+  /** Display name, or "Plan #id" for legacy plans. */
+  name: string;
+  /** Token symbol the price is denominated in. */
+  token: string;
+  /** Token contract id, so rows stay unambiguous across tokens with the same symbol. */
+  tokenContract: string;
+  /** Price as a decimal string in the token's units (never a float). */
+  amount: string;
+  /** Billing period in seconds. */
+  periodSeconds: number;
+  /** "Active" or "Inactive". */
+  active: string;
+  /** Free trial length in seconds, 0 meaning none. */
+  trialSeconds: number;
+  /** Open subscriptions currently on the plan. */
+  subscribers: number;
+}
+
+const PLAN_HEADER = [
+  "plan id",
+  "plan name",
+  "token",
+  "token contract",
+  "amount",
+  "period seconds",
+  "active",
+  "trial seconds",
+  "subscribers",
+];
+
+/** Serialize plan rows to CSV with RFC 4180 escaping. */
+export function buildPlansCsv(rows: PlanRow[]): string {
+  const lines = [PLAN_HEADER.map(escapeCsv).join(",")];
+  for (const row of rows) {
+    lines.push(
+      [
+        row.planId,
+        row.name,
+        row.token,
+        row.tokenContract,
+        row.amount,
+        row.periodSeconds,
+        row.active,
+        row.trialSeconds,
+        row.subscribers,
+      ].map(escapeCsv).join(","),
+    );
+  }
+  return lines.join("\n");
+}
+
+/** Filename for a dated merchant plan export. */
+export function plansFilename(address: string, date: string): string {
+  return `payflow-plans-${shortAddress(address)}-${date}.csv`;
+}
+
+/**
+ * Serialize active mandate rows to CSV.
+ *
+ * Uses the same columns as the selected-subscriber export so a merchant's
+ * bookkeeping stays consistent whether they export every active mandate at
+ * once or a hand-picked selection.
+ */
+export function buildActiveMandatesCsv(rows: SubscriberRow[]): string {
+  return buildSubscribersCsv(rows);
+}
+
+/** Filename for a dated active-mandates export. */
+export function activeMandatesFilename(address: string, date: string): string {
+  return `payflow-active-mandates-${shortAddress(address)}-${date}.csv`;
 }
 
 /** Download CSV text as a file in the browser. */

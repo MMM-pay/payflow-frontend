@@ -6,10 +6,10 @@ import { WebhookDeliveryHistory } from "@/components/WebhookDeliveryHistory";
 
 const mocks = vi.hoisted(() => ({
   wallet: { address: "GA" as string | null, networkMismatch: false },
-  configured: vi.fn(() => true), load: vi.fn(), sign: vi.fn(),
+  configured: vi.fn(() => true), load: vi.fn(), sign: vi.fn(), redeliver: vi.fn(),
 }));
 vi.mock("@/lib/wallet", () => ({ useWallet: () => mocks.wallet }));
-vi.mock("@/lib/api", () => ({ api: { isConfigured: mocks.configured, webhookDeliveries: mocks.load } }));
+vi.mock("@/lib/api", () => ({ api: { isConfigured: mocks.configured, webhookDeliveries: mocks.load, redeliverWebhook: mocks.redeliver } }));
 vi.mock("@/lib/config", () => ({ config: { networkPassphrase: "Testnet" } }));
 vi.mock("@/lib/sign-webhook-proof", () => ({ signWebhookProof: mocks.sign }));
 const failed = { id: 1, event_id: "charge:abc", status: "pending", http_status: 503, error: "Service unavailable", attempt: 1, retry_at: 1792584000 };
@@ -52,6 +52,22 @@ describe("webhook history controls", () => {
     expect(await screen.findByRole("alert")).toBeTruthy(); expect(screen.queryByText("No deliveries yet.")).toBeNull();
     await waitFor(() => expect((screen.getByRole("button") as HTMLButtonElement).disabled).toBe(false));
     refresh(); expect(await screen.findByText("Delivered")).toBeTruthy();
+  });
+  it("redelivers a failed delivery and reloads the history", async () => {
+    mocks.redeliver.mockResolvedValue({ ok: true });
+    render(view()); refresh();
+    await screen.findByText("Failed — retry pending");
+    expect(screen.getAllByRole("button", { name: "Redeliver" })).toHaveLength(1);
+    fireEvent.click(screen.getByRole("button", { name: "Redeliver" }));
+    await waitFor(() => expect(mocks.redeliver).toHaveBeenCalledWith("GA", "12", "1"));
+    await waitFor(() => expect(mocks.load).toHaveBeenCalledTimes(2));
+  });
+  it("reports a failed redelivery", async () => {
+    mocks.redeliver.mockResolvedValue(null);
+    render(view()); refresh();
+    await screen.findByText("Failed — retry pending");
+    fireEvent.click(screen.getByRole("button", { name: "Redeliver" }));
+    expect(await screen.findByRole("alert")).toHaveProperty("textContent", "Could not redeliver webhook. Try again.");
   });
   it("does not fetch when signing is declined", async () => {
     mocks.sign.mockRejectedValueOnce(new Error("You cancelled the signature. Nothing was sent."));

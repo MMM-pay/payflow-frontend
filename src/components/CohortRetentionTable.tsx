@@ -131,8 +131,7 @@ export function CohortRetentionTable({ merchant, apiConfigured }: CohortRetentio
                   <th scope="row" className="sticky start-0 bg-panel py-2 pe-3 font-medium z-10">
                     {cohort.cohort}
                   </th>
-                  <td className="py-2 pe-3 text-end tabular-nums">{cohort.size}</td>
-                  <td className="py-2 pr-3 text-right tabular-nums">{formatNumber(cohort.size)}</td>
+                  <td className="py-2 pe-3 text-end tabular-nums">{formatNumber(cohort.size)}</td>
                   {Array.from({ length: state.data.maxAge + 1 }, (_, monthIndex) => {
                     const percent = cohort.retention[monthIndex];
                     return (
@@ -143,13 +142,17 @@ export function CohortRetentionTable({ merchant, apiConfigured }: CohortRetentio
                         }`}
                       >
                         {percent !== undefined ? (
-                          <span aria-label={tr("{0}% retained after {1} months", { "0": percent, "1": monthIndex })}>
-                            {formatRetentionPercent(percent)}
-                          </span>
+                          <>
+                            <span aria-hidden="true">{formatRetentionPercent(percent)}</span>
+                            <span className="sr-only">
+                              {tr("{0}% retained after {1} months", { "0": percent, "1": monthIndex })}
+                            </span>
+                          </>
                         ) : (
-                          <span className="text-muted" aria-label={tr("Data not yet available")}>
-                            —
-                          </span>
+                          <>
+                            <span className="text-muted" aria-hidden="true">—</span>
+                            <span className="sr-only">{tr("Data not yet available")}</span>
+                          </>
                         )}
                       </td>
                     );

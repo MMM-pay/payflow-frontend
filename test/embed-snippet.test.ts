@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildEmbedSnippet } from "@/lib/embed";
+import { buildButtonPreviewHtml, buildEmbedSnippet } from "@/lib/embed";
 
 describe("buildEmbedSnippet", () => {
   const plan = {
@@ -41,5 +41,20 @@ describe("buildEmbedSnippet", () => {
       'name="Starter &quot; onclick=&quot;alert(1)&quot;&gt;&lt;script&gt;&amp;"',
     );
     expect(snippet).not.toContain('name="Starter "');
+  });
+});
+
+describe("buildButtonPreviewHtml", () => {
+  it("contains the plan name, amount and period", () => {
+    const html = buildButtonPreviewHtml({ name: "Pro", amount: "10 XLM", period: "monthly" });
+    expect(html).toContain("Pro");
+    expect(html).toContain("10 XLM");
+    expect(html).toContain("monthly");
+  });
+
+  it("escapes HTML in the plan name", () => {
+    const html = buildButtonPreviewHtml({ name: '<script>alert(1)</script>', amount: "1 XLM", period: "weekly" });
+    expect(html).not.toContain("<script>");
+    expect(html).toContain("&lt;script&gt;");
   });
 });

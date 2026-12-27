@@ -73,7 +73,7 @@ vi.mock("@/lib/payflow", async (importOriginal) => ({
   // The page reads the trustline check as a module export, not off the client.
   checkTrustline: payflowMock.checkTrustline,
 }));
-vi.mock("@/lib/toml", () => ({ useOrgName: () => null }));
+vi.mock("@/lib/toml", () => ({ useOrgName: () => null, useOrgMeta: () => ({ name: null, url: null, urlText: null }) }));
 vi.mock("@/lib/chain", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/chain")>()),
   chainPlansOf: vi.fn(async () => []),
@@ -135,7 +135,9 @@ describe("Multi-token plans & trustline prompt (#31)", () => {
   it("merchant can select USDC from the token dropdown and publish a USDC plan", async () => {
     render(<MerchantPage />);
 
-    const tokenSelect = (await screen.findByLabelText(/Token/i)) as HTMLSelectElement;
+    // Exact label, not /Token/i: the dashboard also names a "Revenue by token
+    // table" region, which a loose match would pick up as well.
+    const tokenSelect = (await screen.findByLabelText("Token")) as HTMLSelectElement;
     expect(tokenSelect).toBeTruthy();
 
     // Select USDC

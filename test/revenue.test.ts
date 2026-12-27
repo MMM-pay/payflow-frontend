@@ -9,6 +9,8 @@ import {
   peakNet,
   bestPoint,
   parseRevenue,
+  rangeDays,
+  rangeFrom,
   scaleSeries,
   totalNet,
   toPolyline,
@@ -112,6 +114,22 @@ describe("parseRevenue", () => {
       ],
     };
     expect(parseRevenue(body)).toEqual([{ start: NOW + 2 * DAY, gross: 1n, fee: 0n, net: 1n }]);
+  });
+});
+
+describe("rangeDays / rangeFrom", () => {
+  it("maps each preset to its day count and leaves all time open-ended", () => {
+    expect(rangeDays("7d")).toBe(7);
+    expect(rangeDays("30d")).toBe(30);
+    expect(rangeDays("90d")).toBe(90);
+    expect(rangeDays("all")).toBeNull();
+  });
+
+  it("computes the start of a window in unix seconds", () => {
+    expect(rangeFrom("7d", NOW)).toBe(NOW - 7 * DAY);
+    expect(rangeFrom("30d", NOW)).toBe(NOW - 30 * DAY);
+    expect(rangeFrom("90d", NOW)).toBe(NOW - 90 * DAY);
+    expect(rangeFrom("all", NOW)).toBeUndefined();
   });
 });
 

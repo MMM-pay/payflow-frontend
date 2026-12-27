@@ -208,5 +208,22 @@ describe("Money component", () => {
       const el = screen.getByTestId("money-amount");
       expect(el.textContent).toBe("1");
     });
+
+    it("keeps formatted outputs stable across token scales and signs", () => {
+      // Fixed expected strings: a change in formatting (decimals, grouping,
+      // sign or symbol) shows up as a failed assertion here.
+      const cases: { amount: bigint; meta: TokenMeta; text: string }[] = [
+        { amount: 12345678n, meta: XLM, text: "1.2345678 XLM" },
+        { amount: 1234567n, meta: USDC, text: "1.234567 USDC" },
+        { amount: -1500000n, meta: USDC, text: "\u22121.5 USDC" },
+        { amount: 0n, meta: USDC, text: "0 USDC" },
+        { amount: 987654321000n, meta: XLM, text: "98,765.4321 XLM" },
+      ];
+      for (const c of cases) {
+        const { unmount } = renderWithI18n(<Money amount={c.amount} meta={c.meta} />);
+        expect(screen.getByTestId("money-amount").textContent).toBe(c.text);
+        unmount();
+      }
+    });
   });
 });

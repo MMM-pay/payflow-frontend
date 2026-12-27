@@ -7,6 +7,41 @@
 
 const CACHE_NAME = "payflow-app-shell-v1";
 
+// ---------------------------------------------------------------------------
+// Plan catalogue offline cache (issue #536)
+// ---------------------------------------------------------------------------
+// A separate cache for the plan-browsing routes so subscribers can read the
+// plan catalogue when offline. The strategy is stale-while-revalidate:
+// the cached page is served immediately and refreshed in the background.
+
+const PLAN_CACHE_NAME = "payflow-plan-catalogue-v1";
+
+/** Paths that belong to the plan catalogue experience. */
+function isPlanCataloguePath(pathname) {
+  return (
+    pathname === "/" ||
+    pathname.endsWith("/") &&
+      (pathname.startsWith("/subscribe") ||
+        pathname.startsWith("/plans") ||
+        pathname.startsWith("/m"))
+  );
+}
+
+/** Pre-populate the plan catalogue cache on the first SW install. */
+const PLAN_SHELL_URLS = ["/", "/subscribe/", "/m/"];
+
+function precachePlanShell() {
+  return caches.open(PLAN_CACHE_NAME).then((cache) =>
+    Promise.allSettled(
+      PLAN_SHELL_URLS.map((url) =>
+        fetch(url, { credentials: "same-origin" }).then((res) => {
+          if (res && res.status === 200) cache.put(url, res);
+        }),
+      ),
+    ),
+  );
+}
+
 /**
  * Checks whether a request belongs to the static app shell.
  * RPC and API endpoints are strictly rejected from the cache.
@@ -49,8 +84,10 @@ function isShellAsset(request) {
   );
 }
 
-self.addEventListener("install", () => {
+self.addEventListener("install", (event) => {
   self.skipWaiting();
+  // Warm the plan catalogue cache immediately so the first offline visit works.
+  event.waitUntil(precachePlanShell());
 });
 
 self.addEventListener("activate", (event) => {
@@ -60,7 +97,7 @@ self.addEventListener("activate", (event) => {
       .then((keys) =>
         Promise.all(
           keys
-            .filter((key) => key !== CACHE_NAME)
+            .filter((key) => key !== CACHE_NAME && key !== PLAN_CACHE_NAME)
             .map((key) => caches.delete(key)),
         ),
       )
@@ -73,6 +110,27 @@ self.addEventListener("fetch", (event) => {
 
   // Never intercept or cache non-shell requests (RPC, Horizon, API, non-GET)
   if (!isShellAsset(request)) {
+    return;
+  }
+
+  // Plan catalogue paths get stale-while-revalidate from their own cache so
+  // offline browsing is possible immediately after the first visit.
+  const url = new URL(request.url);
+  if (isPlanCataloguePath(url.pathname)) {
+    event.respondWith(
+      caches.open(PLAN_CACHE_NAME).then((cache) =>
+        cache.match(request).then((cached) => {
+          const networkUpdate = fetch(request)
+            .then((res) => {
+              if (res && res.status === 200) cache.put(request, res.clone());
+              return res;
+            })
+            .catch(() => null);
+          // Serve cached immediately; refresh silently in the background.
+          return cached || networkUpdate;
+        }),
+      ),
+    );
     return;
   }
 

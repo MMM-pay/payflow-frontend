@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useI18n } from "@/i18n/provider";
+import { routes } from "@/lib/routes";
 
 export default function NotFound() {
   const { t: tr } = useI18n();
@@ -18,7 +19,7 @@ export default function NotFound() {
           {tr("The page you are looking for does not exist or may have moved.")}
         </p>
         <Link
-          href="/"
+          href={routes.home()}
           className="btn-primary inline-flex items-center justify-center focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2"
         >
           {tr("Back to home")}

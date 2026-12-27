@@ -3,13 +3,11 @@
 import { GracePeriodBadge } from "@/components/GracePeriodBadge";
 import { InfoTip } from "@/components/Tooltip";
 import { useI18n } from "@/i18n/provider";
+import { useAccountData, type PaymentRecord, type PaymentsState } from "@/hooks/useAccountData";
 
 import { lazy, Suspense, startTransition, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-// `/base` is the SDK without the RPC client or transaction builder: StrKey is
-// a self-contained checksum helper, so importing it must not cost a bundle.
-import { StrKey } from "@stellar/stellar-sdk/base";
 import { api, type ApiMandate, type ApiVaultEvent, type StreamEvent } from "@/lib/api";
 import { buildUpcomingChargesCalendar, CALENDAR_FILENAME } from "@/lib/calendar";
 import {
@@ -20,8 +18,6 @@ import {
 } from "@/lib/csv";
 import {
   chainMandatesOf,
-  sortVaultEventsNewestFirst,
-
   vaultEventLabel,
   vaultEventTone,
 } from "@/lib/chain";
@@ -46,22 +42,29 @@ const DEFAULT_TOKENS: readonly ConfiguredToken[] = [
   },
 ];
 import { nextChargeAmount, remainingDiscountCharges } from "@/lib/discount";
-import { mandateIsPastDue, mandatePastDueUntil, mandatePauseUntil, mandateSupportsSpendLimit, validateRecipient } from "@/lib/payflow-core";
+import { mandateIsPastDue, mandatePastDueUntil, mandatePauseUntil, mandateSupportsSpendLimit } from "@/lib/payflow-core";
 // The SDK-backed contract module loads on demand, so the Stellar SDK
 // stays out of this route's first-load bundle.
 import { loadPayflow, payflow, server } from "@/lib/lazy-payflow";
 import { mandatePendingTransfer, mandateSupportsTransfer } from "@/lib/payflow-core";
 import { groupMandatesByStatus, mandateStatus } from "@/lib/mandate-status";
+import {
+  applySubscriptionViewParams,
+  filterMandatesByStatus,
+  groupMandatesByMerchant,
+  parseSubscriptionSort,
+  parseSubscriptionStatusFilter,
+  sortMandates,
+  type SubscriptionSort,
+  type SubscriptionStatusFilter,
+} from "@/lib/subscription-view";
 import { createdAtDate, paymentDateRange, paymentRow, sortPaymentsNewestFirst } from "@/lib/payments";
 import {
-  buildReceiptData,
   downloadReceipt,
   formatReceiptDate,
-  type ReceiptData,
 } from "@/lib/receipt";
 import { vaultCommitment } from "@/lib/vault";
 import { useWallet } from "@/lib/wallet";
-import { useStream } from "@/lib/stream";
 import {
   addReminder,
   buildReminderSchedule,
@@ -75,35 +78,47 @@ import {
   type ScheduledReminder,
 } from "@/lib/reminders";
 import {
-  checkWithdraw,
-  fromStroops,
   minPauseDate,
   parsePauseDate,
   resumeDate,
   shortAddress,
   maxDeposit,
+  parseStellarAddress,
 } from "@/lib/format";
+import { useAddressResolution } from "@/lib/useAddressResolution";
 import { buildChargeSchedule, chargeShortfall } from "@/lib/schedule";
 import { computeVaultRunway } from "@/lib/runway";
 
 import { loadTokenMeta, metaFor, useTokenMetas } from "@/lib/token";
 import { VirtualList } from "@/components/VirtualList";
+import { TransactionHistory } from "@/components/TransactionHistory";
 import { cursorPage, TABLE_PAGE_SIZE } from "@/lib/pagination";
 import { AmountInput } from "@/components/AmountInput";
+import { VaultWithdrawPanel } from "@/components/VaultWithdrawPanel";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
+import dynamic from "next/dynamic";
+import { DepositCoverageInput } from "@/components/DepositCoverageInput";
 import { confirmTitle } from "@/lib/confirm-title";
-import { observeContractRecord } from "@/lib/contract-compat";
+
+
 import { ContractVersionNotice } from "@/components/ContractVersionNotice";
 import { SyncLagIndicator } from "@/components/SyncLagIndicator";
 import { StaleDataNotice } from "@/components/StaleDataNotice";
 import { Money } from "@/components/Money";
+import { VaultBalanceChart } from "@/components/VaultBalanceChart";
 import { NotificationCentre } from "@/components/NotificationCentre";
-import { evaluateSubscriberNotifications } from "@/lib/notifications";
+import { MandateOverview } from "@/components/MandateOverview";
+import { QrScanner } from "@/components/QrScanner";
+import {
+  evaluateSubscriberNotifications,
+  getPushPermission,
+  isPushSupported,
+  requestPushPermission,
+} from "@/lib/notifications";
 import { LoadingButton } from "@/components/LoadingButton";
 import {
   Badge,
   Empty,
-  InlineError,
   MerchantAccount,
   Notice,
   Panel,
@@ -112,18 +127,19 @@ import {
   TimeAgo,
   TxLink,
 } from "@/components/ui";
+import { routes } from "@/lib/routes";
 
-interface PaymentRecord {
-  row: PaymentRow;
-  /** Built once when the history loads; its date is filled in on download. */
-  receipt: ReceiptData;
-}
+// Rarely shown, so keep it out of the first-load bundle too.
+const AccountLowBalanceWarning = dynamic(
+  () => import("@/components/LowBalanceWarning").then((module) => module.AccountLowBalanceWarning),
+  { ssr: false },
+);
 
-type PaymentsState =
-  | { status: "loading" }
-  | { status: "unavailable" }
-  | { status: "error"; message: string }
-  | { status: "data"; rows: PaymentRecord[] };
+// Only opened from the "Change plan" button, so keep it out of the first-load bundle.
+const MandatePlanChangeModal = dynamic(
+  () => import("@/components/MandatePlanChangeModal").then((module) => module.MandatePlanChangeModal),
+  { ssr: false },
+);
 
 const PaginationControl = lazy(() =>
   import("@/components/Pagination").then((module) => ({
@@ -177,7 +193,10 @@ function PaymentHistoryPanel({
       subtitle={tr("Every settled charge against your subscriptions, with a receipt you can download.")}
     >
       {state.status === "loading" ? (
-        <SkeletonRows rows={2} label={tr("Loading payment history")} />
+        <div className="space-y-6">
+          <SkeletonRows rows={2} label={tr("Loading subscriptions")} />
+          <SkeletonRows rows={4} label={tr("Loading payment history")} />
+        </div>
       ) : state.status === "unavailable" ? (
         <Notice tone="info">{tr("Payment history requires the payflow indexer (set NEXT_PUBLIC_API_URL). The chain records how many charges each subscription has taken, but not their amounts, fees or transaction hashes, so no receipt can be built from contract state alone.")}</Notice>
       ) : state.status === "error" ? (
@@ -222,7 +241,7 @@ function PaymentHistoryPanel({
                       <td className="py-2">
                         <div className="flex flex-wrap items-center justify-end gap-2">
                           <Link
-                            href={`/receipt/?tx=${encodeURIComponent(row.txHash)}&mandate=${row.mandateId}`}
+                            href={routes.receipt(row.txHash, row.mandateId)}
                             className="btn-ghost text-xs"
                             aria-label={tr("Open {0}", { "0": label })}
                           >{tr("View")}</Link>
@@ -260,13 +279,19 @@ function PaymentHistoryPanel({
 }
 
 function AccountInner() {
-  const { checkAmount, t: tr, formatDate, parseAmount, formatAmount, formatPeriod, translateMessage, describeTrialEnd, discountBadge, formatTokenValue, formatNumber, localeTag } = useI18n();
+  const { checkAmount, t: tr, formatDate, parseAmount, formatAmount, formatPeriod, translateMessage, describeTrialEnd, discountBadge, formatTokenValue, formatNumber } = useI18n();
   const searchParams = useSearchParams();
   const paramAddress = searchParams?.get("address");
+  // A `?address=` may be a plain `G…` or a muxed `M…` address; pages always
+  // read the base account because contracts only understand `G…`.
   const targetAddress =
-    paramAddress && StrKey.isValidEd25519PublicKey(paramAddress.trim())
-      ? paramAddress.trim()
-      : null;
+    (paramAddress ? parseStellarAddress(paramAddress)?.account : null) ?? null;
+  // Subscription list view controls. Both are mirrored in the URL (?status=,
+  // ?sort=) so a filtered list can be linked and survives a reload.
+  const statusParam = parseSubscriptionStatusFilter(searchParams?.get("status"));
+  const sortParam = parseSubscriptionSort(searchParams?.get("sort"));
+  const [statusFilter, setStatusFilter] = useState<SubscriptionStatusFilter>(statusParam);
+  const [sortBy, setSortBy] = useState<SubscriptionSort>(sortParam);
 
   const { address, networkMismatch, signXdr, connect, connecting, refreshAccount } =
     useWallet();
@@ -277,14 +302,20 @@ function AccountInner() {
   // is connected or the connected wallet's address differs from the target.
   const isReadOnly = Boolean(targetAddress && (!address || address !== targetAddress));
 
-  const [balance, setBalance] = useState<bigint | null>(null);
-  const [mandates, setMandates] = useState<ApiMandate[] | null>(null);
-  const [mandatesUnavailable, setMandatesUnavailable] = useState(false);
-  const [history, setHistory] = useState<ApiVaultEvent[] | null>(null);
-  const [payments, setPayments] = useState<PaymentsState>({ status: "loading" });
-  // Bumped by the history panel's Retry button to re-run the charges fetch.
-  const [paymentsReload, setPaymentsReload] = useState(0);
-  const [indexerAvailable, setIndexerAvailable] = useState(false);
+  // Tracks the message to announce via the aria-live region. Empty until the
+  // balance changes after the initial page load (null → first value is silent).
+  const [balanceAnnouncement, setBalanceAnnouncement] = useState("");
+  const balanceSeenOnce = useRef(false);
+  const [pushOptedIn, setPushOptedIn] = useState(false);
+  const [pushBusy, setPushBusy] = useState(false);
+
+  async function handlePushOptIn() {
+    if (isReadOnly) return;
+    setPushBusy(true);
+    const granted = await requestPushPermission();
+    setPushOptedIn(granted);
+    setPushBusy(false);
+  }
   const [amount, setAmount] = useState("");
   // The wallet reports the native balance through its account state; a
   // balance it has not read yet is null, not zero.
@@ -294,27 +325,26 @@ function AccountInner() {
   const [busy, setBusy] = useState<string | null>(null);
   // Cancelling is permanent, so the first click only reveals Keep/Confirm.
   const [confirmCancel, setConfirmCancel] = useState<number | null>(null);
+  // The mandate whose "Change plan" dialog is open. One at a time, like the
+  // cancel confirmation, so a pending write is never ambiguous.
+  const [changePlanFor, setChangePlanFor] = useState<number | null>(null);
   // The mandates a "Cancel all" press would cancel, once they are loaded.
   // Keeping them in state lets the standard confirmation dialog replace the
   // unstyled `window.confirm` that used to guard this irreversible batch.
   const [cancelAllTargets, setCancelAllTargets] = useState<ApiMandate[] | null>(null);
+  // The mandate whose guided top-up form is open, and its period input.
+  const [topUpFor, setTopUpFor] = useState<number | null>(null);
   // The mandate whose date picker is open, and the date typed into it.
   const [pauseFor, setPauseFor] = useState<number | null>(null);
   const [pauseDate, setPauseDate] = useState("");
   const [pauseError, setPauseError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
-  // When the projections on this page were last received, for staleness.
-  const [lastLoadedAt, setLastLoadedAt] = useState<number | null>(null);
-  const [refreshing, setRefreshing] = useState(false);
   const [capFor, setCapFor] = useState<number | null>(null);
   const [capAmount, setCapAmount] = useState("");
   const [capError, setCapError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
   const [exporting, setExporting] = useState(false);
-  // Whether the mandate list came from the indexer. Payment history lives only
-  // there, so this is what gates the CSV export.
-  const [mandatesFromApi, setMandatesFromApi] = useState(false);
   // Whether the deployed vault contract supports depositing into another
   // account's vault (payflow-contract#29). null while the probe is in flight.
   const [fundSupport, setFundSupport] = useState<boolean | null>(null);
@@ -330,10 +360,6 @@ function AccountInner() {
   // (payflow-contract#68). null while the probe is in flight.
   const [transferSupport, setTransferSupport] = useState<boolean | null>(null);
 
-  // Track who paused each mandate: "subscriber" | "merchant" | undefined
-  // Updated by the SSE stream when available.
-  const [pausedBy, setPausedBy] = useState<Map<number, "subscriber" | "merchant">>(new Map());
-  const [missingTrustlines, setMissingTrustlines] = useState<ConfiguredToken[]>([]);
   // Reminder preferences are per connected address. Loading them never asks
   // for notification permission; only the "Remind me" click can do that.
   const [reminderPrefs, setReminderPrefs] = useState<ReminderPrefs>({});
@@ -345,24 +371,31 @@ function AccountInner() {
   const configuredTokens: readonly ConfiguredToken[] =
     (config as unknown as { tokens?: ConfiguredToken[] }).tokens ?? DEFAULT_TOKENS;
 
-  // Read inside async callbacks to detect a wallet account switch mid-load:
-  // the closure's `who` is the account the request started for, which may
-  // no longer be the account whose page is on screen.
-  const addressRef = useRef<string | null>(viewAddress);
-  // The guard is kept current in an effect rather than during render
-  // (react-hooks/refs). Reads happen in async callbacks; the effect flushes
-  // long before any wallet prompt resolves, so a switch mid-load is still
-  // caught.
-  useEffect(() => {
-    addressRef.current = viewAddress;
-  }, [viewAddress]);
-  // Once the page unmounts no address is current, so every guarded callback
-  // returns instead of setting state on a page that is gone.
-  useEffect(() => {
-    return () => {
-      addressRef.current = null;
-    };
-  }, []);
+  // Source account for simulation
+  const source = address ?? config.readSource;
+
+  const {
+    balance,
+    mandates,
+    mandatesUnavailable,
+    history,
+    payments,
+    indexerAvailable,
+    mandatesFromApi,
+    lastLoadedAt,
+    refreshing,
+    pausedBy,
+    missingTrustlines,
+    addressRef,
+    load,
+    reloadPayments,
+    checkTrustlines,
+  } = useAccountData({
+    address,
+    viewAddress,
+    source,
+    configuredTokens,
+  });
 
   // The vault holds the configured token; each mandate carries the token it
   // was opened against, which the indexer does not report.
@@ -373,253 +406,25 @@ function AccountInner() {
   ]);
   const vaultMeta = metaFor(metas, config.contracts.token);
 
-  /** Whether the recipient address and amount are right to submit right now. */
-  const recipientDisplayError = fundRecipient.trim()
-    ? validateRecipient(fundRecipient)
-    : null;
+  /** Recipient resolution for the two address inputs (`G…`, `M…`, or `name*domain`). */
+  const fundRecipientState = useAddressResolution(fundRecipient);
+  const transferRecipientState = useAddressResolution(transferTo);
+  const recipientDisplayError = fundRecipientState.error;
   const fundAmountCheck = checkAmount(fundAmount, vaultMeta.decimals);
   const fundStroops = fundAmountCheck.ok ? fundAmountCheck.stroops : 0n;
 
-  /** Whether the new address typed into a transfer form is a valid G… StrKey. */
-  const transferDisplayError = transferTo.trim()
-    ? validateRecipient(transferTo)
-    : null;
+  const transferDisplayError = transferRecipientState.error;
 
-  /** Whether the amount can be withdrawn right now: parses and fits the vault. */
-  const withdrawCheck = checkWithdraw(amount, balance, vaultMeta.decimals, localeTag);
-  // The amount field shows its own message for a malformed entry; anything
-  // else (too large for the balance, balance still loading) is the
-  // withdrawal's to explain, so only one message is on screen at a time.
-  const withdrawError = amount.trim() !== "" && !withdrawCheck.ok ? withdrawCheck.message : null;
-
-  // Source account for simulation
-  const source = address ?? config.readSource;
-
-  // Load function defined early so it can be referenced by the SSE stream hook
-  const load = useCallback(async () => {
-    addressRef.current = viewAddress;
-    if (!viewAddress) return;
-    setRefreshing(true);
-    const who = viewAddress;
-    const [bal, res, hist] = await Promise.allSettled([
-      payflow.vaultBalance(source, who, config.contracts.token),
-      api.mandatesOf(who),
-      api.vaultHistory(who),
-    ]);
-    // The wallet may have switched accounts while those reads were in flight.
-    // Applying them would show one account's balance under another's address.
-    if (addressRef.current !== who) return;
-    if (bal.status === "fulfilled") setBalance(bal.value);
-
-    if (res.status === "fulfilled" && res.value) {
-      res.value.mandates.forEach((mandate) => observeContractRecord("mandate", mandate));
-      setMandates(res.value.mandates);
-      setMandatesUnavailable(false);
-      setMandatesFromApi(true);
-    } else {
-      // No indexer: read the subscriber's mandates from the contract.
-      try {
-        const fromChain = await chainMandatesOf(source, who);
-        if (addressRef.current !== who) return;
-        setMandates(fromChain);
-        setMandatesUnavailable(false);
-      } catch {
-        if (addressRef.current !== who) return;
-        setMandates(null);
-        setMandatesUnavailable(true);
-      }
-      setMandatesFromApi(false);
-    }
-
-    // A contract fallback above may have awaited long enough for an account
-    // switch; do not attach the old account's history to the new one.
-    if (addressRef.current !== who) return;
-
-    // Vault history lives only in the indexer; without a backend there is no
-    // contract-side event log to fall back to, so we report what is knowable.
-    if (hist.status === "fulfilled" && hist.value) {
-      setHistory(sortVaultEventsNewestFirst(hist.value.events));
-      setIndexerAvailable(true);
-    } else {
-      setHistory([]);
-      setIndexerAvailable(false);
-    }
-
-    // Check classic asset trustlines for mandates in other tokens
-    if (who && configuredTokens.length > 0) {
-      const { checkTrustline } = await loadPayflow();
-      const missing: ConfiguredToken[] = [];
-      for (const tok of configuredTokens) {
-        if (tok.classicAsset) {
-          const hasTrust = await checkTrustline(
-            who,
-            tok.classicAsset.code,
-            tok.classicAsset.issuer,
-          );
-          if (!hasTrust) {
-            missing.push(tok);
-          }
-        }
-      }
-      if (addressRef.current === who) {
-        setMissingTrustlines(missing);
-      }
-    }
-    if (addressRef.current === who) {
-      setLastLoadedAt(Date.now());
-      setRefreshing(false);
-    }
-  }, [viewAddress, source, configuredTokens]);
-
-  // SSE stream for live updates (payflow-backend#19)
-  useStream({
-    address,
-    role: "subscriber",
-    onEvent: useCallback((event: StreamEvent) => {
-      if (event.type === "mandate_pause") {
-        setPausedBy((prev) => {
-          const next = new Map(prev);
-          next.set(event.mandate_id, event.by);
-          return next;
-        });
-      }
-      if (event.type === "mandate_status") {
-        setPausedBy((prev) => {
-          const next = new Map(prev);
-          // If status becomes Active, the pause is over
-          if (event.status === "Active") {
-            next.delete(event.mandate_id);
-          }
-          return next;
-        });
-      }
-      // For other events (charge, discount, end), trigger a reload
-      // to get fresh data from the indexer
-      if (event.type === "charge" || event.type === "mandate_discount" || event.type === "mandate_end") {
-        void load();
-      }
-    }, [load]),
-    enabled: api.isConfigured(),
-  });
-
+  // Clear page-level messages and exports when the shown account changes.
   useEffect(() => {
-    // A different account means every previous value belongs to someone else:
-    // clear them before the new reads start so no stale row or export survives
-    // a wallet switch. Clearing here (rather than in `load`) keeps the refresh
-    // after a transaction from flashing the page back to skeletons.
-    // Use startTransition to avoid synchronous setState warnings.
     startTransition(() => {
-      setBalance(null);
-      setMandates(null);
-      setMandatesUnavailable(false);
-      setHistory(null);
-      setPayments({ status: "loading" });
-      setIndexerAvailable(false);
-      setMandatesFromApi(false);
       setInfo(null);
       setError(null);
       setDone(null);
       setExporting(false);
-      setLastLoadedAt(null);
-      setRefreshing(false);
+      setTopUpFor(null);
     });
-    void load();
-  }, [load]);
-  // Use startTransition to batch setState calls and avoid synchronous render warnings
-  useEffect(() => {
-    startTransition(() => {
-      setConfirmCancel(null);
-      setPauseFor(null);
-      setFundFor(null);
-      setTransferFor(null);
-      setTransferTo("");
-      setReminderBusy(null);
-    });
-  }, [address]);
-
-  /**
-   * Past charges for the receipt list.
-   *
-   * Charge history exists only in the indexer, so contract-only mode says so
-   * rather than pretending there are no payments. A page that cannot read one
-   * mandate's history shows an error instead of a partial list that would
-   * understate what the subscriber paid.
-   */
-  useEffect(() => {
-    if (!viewAddress) return;
-    if (mandates === null) {
-      setPayments({ status: "loading" });
-      return;
-    }
-    if (!mandatesFromApi || typeof api.charges !== "function") {
-      setPayments({ status: "unavailable" });
-      return;
-    }
-    if (mandates.length === 0) {
-      setPayments({ status: "data", rows: [] });
-      return;
-    }
-
-    let live = true;
-    setPayments({ status: "loading" });
-    void (async () => {
-      try {
-        const histories = await Promise.all(
-          mandates.map(async (mandate) => ({
-            mandate,
-            result: await api.charges(mandate.id),
-          })),
-        );
-        if (!live) return;
-
-        // null/undefined means the endpoint or backend is unavailable, which
-        // is not the same as "this subscription has no charges".
-        if (histories.some(({ result }) => !result)) {
-          setPayments({ status: "unavailable" });
-          return;
-        }
-
-        const records: PaymentRecord[] = [];
-        for (const { mandate, result } of histories) {
-          if (!result) continue;
-          const tokenContract = mandate.token ?? config.contracts.token;
-          const meta = await loadTokenMeta(tokenContract);
-          for (const charge of result.charges) {
-            records.push({
-              row: paymentRow(charge, mandate, meta, tokenContract, "—"),
-              receipt: buildReceiptData(charge, mandate, meta, null, charge.tx_hash),
-            });
-          }
-        }
-        if (!live) return;
-        // Sort by the same newest-first rule as the CSV export, then map the
-        // order back to the record that carries the pre-built receipt.
-        const byKey = new Map(
-          records.map((record) => [
-            `${record.row.mandateId}:${record.row.txHash}`,
-            record,
-          ]),
-        );
-        const sorted = sortPaymentsNewestFirst(records.map((record) => record.row))
-          .map((row) => byKey.get(`${row.mandateId}:${row.txHash}`))
-          .filter((record): record is PaymentRecord => record !== undefined);
-        setPayments({ status: "data", rows: sorted });
-      } catch (err) {
-        if (!live) return;
-        setPayments({
-          status: "error",
-          message:
-            err instanceof Error
-              ? err.message
-              : tr("Could not load payment history."),
-        });
-      }
-    })();
-
-    return () => {
-      live = false;
-    };
-  }, [viewAddress, mandates, mandatesFromApi, paymentsReload, tr]);
+  }, [viewAddress, source]);
 
   // A wallet switch mid-flow must not leave another account's mandate in the
   // confirming state.
@@ -847,37 +652,6 @@ function AccountInner() {
     });
   }, [address, mandates]);
 
-  // Identify classic asset tokens in use by the subscriber's mandates
-  const classicTokens = useMemo(() => {
-    const tokenIds = new Set(
-      (mandates ?? []).map((m) => m.token ?? config.contracts.token),
-    );
-    return configuredTokens.filter((t) => t.classicAsset && tokenIds.has(t.id));
-  }, [mandates, configuredTokens]);
-
-  const checkTrustlines = useCallback(async () => {
-    if (!viewAddress || classicTokens.length === 0) {
-      setMissingTrustlines([]);
-      return;
-    }
-    const { checkTrustline } = await loadPayflow();
-    const missing: ConfiguredToken[] = [];
-    for (const t of classicTokens) {
-      if (t.classicAsset) {
-        const has = await checkTrustline(
-          viewAddress,
-          t.classicAsset.code,
-          t.classicAsset.issuer,
-        );
-        if (!has) missing.push(t);
-      }
-    }
-    setMissingTrustlines(missing);
-  }, [viewAddress, classicTokens]);
-
-  useEffect(() => {
-    void checkTrustlines();
-  }, [checkTrustlines]);
 
   async function handleAddTrustline(token: ConfiguredToken) {
     if (!address || !token.classicAsset) return;
@@ -923,8 +697,8 @@ function AccountInner() {
 
   /** Reveal Keep/Confirm for the sponsor deposit. One recipient at a time. */
   async function fundAnother() {
-    if (recipientDisplayError || !fundAmountCheck.ok) return;
-    setFundFor(fundRecipient.trim());
+    if (!fundRecipientState.account || fundRecipientState.resolving || !fundAmountCheck.ok) return;
+    setFundFor(fundRecipientState.account);
   }
 
   async function fundConfirmed() {
@@ -947,9 +721,9 @@ function AccountInner() {
   }
 
   async function transferConfirmed(mandateId: number) {
-    if (!address || !signXdr || transferDisplayError) return;
+    if (!address || !signXdr || transferDisplayError || !transferRecipientState.account) return;
     await run(`transfer-${mandateId}`, () =>
-      payflow.transferMandate(address, signXdr, mandateId, transferTo.trim()),
+      payflow.transferMandate(address, signXdr, mandateId, transferRecipientState.account!),
     );
     setTransferFor(null);
     setTransferTo("");
@@ -1032,10 +806,42 @@ function AccountInner() {
     () => vaultCommitment(balance, mandates, config.contracts.token),
     [balance, mandates],
   );
+  // Sync the controls if the URL changes externally; primitive values keep
+  // this from firing on every render.
+  useEffect(() => {
+    startTransition(() => {
+      setStatusFilter(statusParam);
+      setSortBy(sortParam);
+    });
+  }, [statusParam, sortParam]);
+
+  /**
+   * Apply a status filter or sort choice and mirror it in the URL. Other
+   * parameters (for example ?address=) are kept intact.
+   */
+  function updateSubscriptionView(next: {
+    status?: SubscriptionStatusFilter;
+    sort?: SubscriptionSort;
+  }) {
+    const status = next.status ?? statusFilter;
+    const sort = next.sort ?? sortBy;
+    setStatusFilter(status);
+    setSortBy(sort);
+    if (typeof window === "undefined") return;
+    const url = new URL(window.location.href);
+    applySubscriptionViewParams(url, { status, sort });
+    window.history.replaceState(null, "", url.toString());
+  }
+
+  /** The filtered and sorted list shown on this page. */
+  const visibleMandates = useMemo(
+    () => sortMandates(filterMandatesByStatus(mandates ?? [], statusFilter), sortBy),
+    [mandates, statusFilter, sortBy],
+  );
   /** The subscription list, split into active/paused/ended sections. */
   const subscriptionGroups = useMemo(
-    () => groupMandatesByStatus(mandates ?? []),
-    [mandates],
+    () => groupMandatesByStatus(visibleMandates),
+    [visibleMandates],
   );
   // Short visible headings, with the full phrase kept for screen readers so a
   // section name is never confused with the "Active subscriptions" stat above.
@@ -1061,6 +867,25 @@ function AccountInner() {
    */
   const transferAvailable =
     transferSupport === true && (mandates ?? []).some((m) => mandateSupportsTransfer(m));
+
+  // Announce vault balance updates to screen readers (issue #533).
+  // The first time the balance arrives from null we set the "seen" flag but
+  // stay silent; every subsequent change (deposit, withdrawal, charge) speaks.
+  useEffect(() => {
+    if (balance === null) return;
+    if (!balanceSeenOnce.current) {
+      balanceSeenOnce.current = true;
+      return;
+    }
+    setBalanceAnnouncement(
+      tr("Vault balance updated to {0}", {
+        "0": formatAmount(balance, vaultMeta),
+      }),
+    );
+  // formatAmount and vaultMeta are stable across renders; tr changes only with
+  // locale which is itself a meaningful change worth re-announcing.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [balance]);
 
   function openPausePicker(mandateId: number) {
     if (isReadOnly) return;
@@ -1298,6 +1123,18 @@ function AccountInner() {
         </div>
       ))}
 
+      {/* Hidden live region: announces vault balance changes to screen readers.
+          Empty on initial load; filled only when the balance changes after the
+          first value arrives, so the page load itself stays silent. */}
+      <div
+        role="status"
+        aria-live="polite"
+        aria-atomic="true"
+        className="sr-only"
+      >
+        {balanceAnnouncement}
+      </div>
+
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
         <Stat
           label={tr("Vault balance")}
@@ -1341,12 +1178,14 @@ function AccountInner() {
           hint={
             runway && runway.hasActiveMandates
               ? runway.runsOutDate
-                ?tr("until {0}", { "0": formatDate(runway.runsOutDate) })
-                :tr("fully funded")
-              :tr("subscriptions billable")
+                ? tr("until {0}", { "0": formatDate(runway.runsOutDate) })
+                : tr("fully funded")
+              : tr("subscriptions billable")
           }
         />
       </div>
+
+      <VaultBalanceChart points={[]} meta={vaultMeta} />
 
       {runway?.isLow && runway.hasActiveMandates && (
         <Notice tone="error">
@@ -1361,6 +1200,14 @@ function AccountInner() {
           </div>
         </Notice>
       )}
+
+      <AccountLowBalanceWarning
+        vaultBalance={balance}
+        mandates={mandates}
+        vaultToken={config.contracts.token}
+        meta={vaultMeta}
+        onDepositClick={() => document.getElementById("amount")?.focus()}
+      />
 
       <ContractVersionNotice />
       <SyncLagIndicator />
@@ -1381,6 +1228,28 @@ function AccountInner() {
         defaultOpen={Boolean(runway?.isLow && runway.hasActiveMandates)}
         className="mb-4"
       />
+
+      {!isReadOnly && isPushSupported() && (
+        <Panel
+          title={tr("Push Notifications")}
+          subtitle={tr("Opt-in to receive a reminder 24 hours before your upcoming charge.")}
+        >
+          <div className="flex items-center justify-between">
+            <div>
+              <p className="font-medium text-sm">{tr("Upcoming Charge Reminders")}</p>
+              <p className="text-xs text-muted">{tr("Get notified with plan name, amount, and quick access to add funds.")}</p>
+            </div>
+            <button
+              type="button"
+              className="btn-primary text-xs"
+              disabled={pushBusy || pushOptedIn || getPushPermission() === 'granted'}
+              onClick={() => void handlePushOptIn()}
+            >
+              {pushBusy ? tr("Requesting…") : pushOptedIn || getPushPermission() === 'granted' ? tr("Opted In") : tr("Opt-in to Push")}
+            </button>
+          </div>
+        </Panel>
+      )}
       {error && <Notice tone="error">{translateMessage(error)}</Notice>}
       {info && (
         <Notice tone="info">
@@ -1401,107 +1270,34 @@ function AccountInner() {
       )}
 
       {!isReadOnly && (
-        <Panel
-          title={tr("Fund your vault")}
-          subtitle={tr(
-            "Charges are debited from this balance. Withdraw at any time — nothing is locked, but a withdrawal can stop upcoming charges: the next one fails if it finds the vault short.",
-          )}
-        >
-          <div className="flex flex-wrap items-end gap-3">
-            <div className="max-[359px]:w-full max-[359px]:min-w-0 min-w-[12rem] flex-1">
-              <AmountInput
-                id="amount"
-                label={tr("Amount ({0})", { "0": vaultMeta.symbol })}
-                value={amount}
-                onChange={setAmount}
-                decimals={vaultMeta.decimals}
-                placeholder="5.0"
-                disabled={busy !== null}
-                hint={
-                  nativeBalance !== null && vaultMeta.symbol === "XLM"
-                    ? tr("Wallet balance: {0}", { "0": formatAmount(nativeBalance, vaultMeta) })
-                    : tr("Accepts 5, 5.0 — and 5,0 where commas are decimals.")
-                }
-                hideError={withdrawError !== null}
-                invalid={withdrawError !== null}
-                {...(withdrawError ? { describedBy: "withdraw-amount-error" } : {})}
-              />
-              {withdrawError && (
-                <InlineError id="withdraw-amount-error">{withdrawError}</InlineError>
-              )}
-            </div>
-            <button
-              type="button"
-              className="btn-ghost"
-              disabled={busy !== null || balance === null || balance === 0n}
-              onClick={() =>
-                setAmount(fromStroops(balance ?? 0n, vaultMeta.decimals, vaultMeta.decimals))
-              }
-              aria-label="Fill the amount with the full vault balance"
-              title={`Withdraw the full balance (${formatAmount(balance ?? 0n, vaultMeta)})`}
-            >
-              Max
-            </button>
-            <button
-              type="button"
-              className="btn-ghost"
-              disabled={busy !== null || nativeBalance === null || nativeBalance === 0n}
-              onClick={() => {
-                // XLM pays the fees and the account's own reserve, so the most
-                // that can be deposited is less than the balance on screen.
-                const fill =
-                  vaultMeta.symbol === "XLM"
-                    ? maxDeposit(nativeBalance ?? 0n)
-                    : (nativeBalance ?? 0n);
-                setAmount(fromStroops(fill, vaultMeta.decimals, vaultMeta.decimals));
-              }}
-              aria-label="Fill the amount with the maximum spendable wallet balance"
-              title={
-                vaultMeta.symbol === "XLM"
-                  ? tr("Fill max spendable balance (leaving the account reserve)")
-                  : tr("Fill full wallet balance")
-              }
-            >
-              Max wallet
-            </button>
-            <LoadingButton
-              variant="primary"
-              loading={busy === "deposit"}
-              loadingText={tr("Depositing…")}
-              disabled={busy !== null || networkMismatch}
-              onClick={() =>
-                void run("deposit", () =>
+        <VaultWithdrawPanel
+          balance={balance}
+          commitment={commitment}
+          vaultMeta={vaultMeta}
+          nativeBalance={nativeBalance}
+          busy={busy}
+          networkMismatch={networkMismatch}
+          onDeposit={async (amt) => {
+            await run("deposit", () =>
                   payflow.deposit(
                     address!,
                     signXdr,
                     config.contracts.token,
-                    parseAmount(amount, vaultMeta.decimals),
+                parseAmount(amt, vaultMeta.decimals),
                   ),
-                )
-              }
-            >
-              {tr("Deposit")}
-            </LoadingButton>
-            <LoadingButton
-              variant="ghost"
-              loading={busy === "withdraw"}
-              loadingText={tr("Withdrawing…")}
-              disabled={busy !== null || networkMismatch || !withdrawCheck.ok}
-              onClick={() =>
-                void run("withdraw", () =>
+            );
+          }}
+          onWithdraw={async (amt) => {
+            await run("withdraw", () =>
                   payflow.withdraw(
                     address!,
                     signXdr,
                     config.contracts.token,
-                    parseAmount(amount, vaultMeta.decimals),
+                parseAmount(amt, vaultMeta.decimals),
                   ),
-                )
-              }
-            >
-              {tr("Withdraw")}
-            </LoadingButton>
-          </div>
-        </Panel>
+            );
+          }}
+        />
       )}
 
       {!isReadOnly && address && fundSupport === true && (
@@ -1536,16 +1332,40 @@ function AccountInner() {
             <div className="flex flex-wrap items-end gap-3">
               <div className="max-[359px]:w-full max-[359px]:min-w-0 min-w-[14rem] flex-1">
                 <label className="label" htmlFor="fund-recipient">{tr("Recipient address")}</label>
-                <input
-                  id="fund-recipient"
-                  className="input"
-                  placeholder={tr("GABC…")}
-                  value={fundRecipient}
-                  onChange={(e) => setFundRecipient(e.target.value)}
-                  aria-invalid={Boolean(recipientDisplayError)}
-                  aria-describedby={recipientDisplayError ? "fund-recipient-error" : undefined}
-                  disabled={busy !== null}
-                />
+                <div className="flex flex-wrap items-start gap-2">
+                  <input
+                    id="fund-recipient"
+                    className="input min-w-0 flex-1"
+                    placeholder={tr("G…, M… or name*domain.com")}
+                    value={fundRecipient}
+                    onChange={(e) => setFundRecipient(e.target.value)}
+                    aria-invalid={Boolean(recipientDisplayError)}
+                    aria-describedby={recipientDisplayError ? "fund-recipient-error" : undefined}
+                    disabled={busy !== null}
+                  />
+                  <QrScanner
+                    onScan={setFundRecipient}
+                    label={tr("Scan recipient QR code")}
+                  />
+                </div>
+                {fundRecipientState.resolving && (
+                  <p role="status" className="mt-1 text-xs text-muted">
+                    {tr("Resolving federation address…")}
+                  </p>
+                )}
+                {fundRecipientState.federation && !fundRecipientState.resolving && (
+                  <p role="status" className="mt-1 text-xs text-muted">
+                    {tr("Resolves to")}{" "}
+                    <span className="font-mono break-all">{fundRecipientState.federation.address}</span>
+                  </p>
+                )}
+                {fundRecipientState.muxed && (
+                  <p role="status" className="mt-1 text-xs text-muted">
+                    {tr("Muxed address: pays base account")}{" "}
+                    <span className="font-mono break-all">{fundRecipientState.muxed.account}</span>{" "}
+                    {tr("with id {0}.", { "0": fundRecipientState.muxed.id })}
+                  </p>
+                )}
                 {recipientDisplayError && (
                   <p id="fund-recipient-error" role="alert" className="mt-1 text-sm text-danger">
                     {translateMessage(recipientDisplayError)}
@@ -1570,6 +1390,8 @@ function AccountInner() {
                   busy !== null ||
                   networkMismatch ||
                   Boolean(recipientDisplayError) ||
+                  fundRecipientState.resolving ||
+                  !fundRecipientState.account ||
                   !fundAmountCheck.ok
                 }
                 onClick={fundAnother}
@@ -1634,6 +1456,16 @@ function AccountInner() {
         )}
       </Panel>
 
+      <MandateOverview
+        mandates={mandates}
+        balance={balance}
+        vaultToken={config.contracts.token}
+        vaultMeta={vaultMeta}
+        loading={mandates === null && !mandatesUnavailable}
+        error={mandatesUnavailable ? tr("Could not load the subscription overview.") : null}
+        onRetry={() => void load()}
+      />
+
       <Panel
         title={tr("My subscriptions")}
         subtitle={tr("Add the next charge to your calendar, or export past payments for your records.")}
@@ -1691,7 +1523,7 @@ function AccountInner() {
             title={tr("No subscriptions yet")}
             action={
               !isReadOnly ? (
-                <Link href="/subscribe" className="btn-primary">{tr("Browse plans")}</Link>
+                <Link href={routes.subscribe()} className="btn-primary">{tr("Browse plans")}</Link>
               ) : undefined
             }
           >{tr("Subscribing to a plan opens a mandate, and every mandate shows up here with its next charge date. You can pause or cancel any of them from this page.")}</Empty>
@@ -1712,6 +1544,60 @@ function AccountInner() {
                 </button>
               </div>
             )}
+            <div className="flex flex-wrap items-end gap-3 rounded-lg border border-edge bg-surface/50 p-3">
+              <div>
+                <label htmlFor="subscription-status-filter" className="label">{tr("Status")}</label>
+                <select
+                  id="subscription-status-filter"
+                  className="input py-1 px-2.5 text-sm"
+                  value={statusFilter}
+                  onChange={(event) =>
+                    updateSubscriptionView({ status: parseSubscriptionStatusFilter(event.target.value) })
+                  }
+                >
+                  <option value="all">{tr("All statuses")}</option>
+                  <option value="active">{tr("Active")}</option>
+                  <option value="paused">{tr("Paused")}</option>
+                  <option value="ended">{tr("Ended")}</option>
+                </select>
+              </div>
+              <div>
+                <label htmlFor="subscription-sort" className="label">{tr("Sort by")}</label>
+                <select
+                  id="subscription-sort"
+                  className="input py-1 px-2.5 text-sm"
+                  value={sortBy}
+                  onChange={(event) =>
+                    updateSubscriptionView({ sort: parseSubscriptionSort(event.target.value) })
+                  }
+                >
+                  <option value="next_charge">{tr("Next charge")}</option>
+                  <option value="amount">{tr("Amount")}</option>
+                </select>
+              </div>
+              <span className="ml-auto text-xs text-muted" aria-live="polite">
+                {tr("Showing {0} of {1} subscriptions", {
+                  "0": formatNumber(visibleMandates.length),
+                  "1": formatNumber(mandates.length),
+                })}
+              </span>
+            </div>
+            {visibleMandates.length === 0 && (
+              <Empty
+                title={tr("No subscriptions match these filters")}
+                action={
+                  <button
+                    type="button"
+                    className="btn-ghost"
+                    onClick={() => updateSubscriptionView({ status: "all" })}
+                  >
+                    {tr("Show all statuses")}
+                  </button>
+                }
+              >
+                {tr("Choose another status or show all subscriptions.")}
+              </Empty>
+            )}
             {subscriptionGroups
               .filter((group) => group.mandates.length > 0)
               .map((group) => (
@@ -1730,14 +1616,51 @@ function AccountInner() {
                       {formatNumber(group.mandates.length)}
                     </span>
                   </h3>
-                  <VirtualList
-                    items={group.mandates}
-                    threshold={100}
-                    itemHeight={180}
-                    keyExtractor={(m) => m.id}
-                    listAriaLabel={tr("{0} subscriptions", { "0": subscriptionGroupTitles[group.key] })}
-                    className="space-y-3"
-                    renderItem={(m) => {
+                  {groupMandatesByMerchant(group.mandates, config.contracts.token).map(
+                    (merchantGroup, merchantIndex) => {
+                      const headingId = `subscription-merchant-${group.key}-${merchantIndex}`;
+                      return (
+                        <div
+                          key={merchantGroup.merchant}
+                          role="group"
+                          aria-labelledby={headingId}
+                          className="space-y-2"
+                        >
+                          <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+                            <h4
+                              id={headingId}
+                              className="flex flex-wrap items-center gap-2 text-sm font-medium text-soft"
+                            >
+                              <MerchantAccount value={merchantGroup.merchant} />
+                              <span className="rounded-full bg-fg/10 px-2 py-0.5 text-xs font-medium text-muted">
+                                {formatNumber(merchantGroup.count)}
+                              </span>
+                            </h4>
+                            <span className="text-xs text-muted">
+                              {tr("Total")}{" "}
+                              {merchantGroup.totals.map((total, index) => (
+                                <span key={total.token} className="tabular-nums">
+                                  {index > 0 ? " + " : ""}
+                                  <Money
+                                    amount={total.amount}
+                                    meta={metaFor(metas, total.token)}
+                                    digits={4}
+                                  />
+                                </span>
+                              ))}
+                            </span>
+                          </div>
+                          <VirtualList
+                            items={merchantGroup.mandates}
+                            threshold={100}
+                            itemHeight={180}
+                            keyExtractor={(m) => m.id}
+                            listAriaLabel={tr("{0} subscriptions for {1}", {
+                              "0": subscriptionGroupTitles[group.key],
+                              "1": shortAddress(merchantGroup.merchant),
+                            })}
+                            className="space-y-3"
+                            renderItem={(m) => {
                 const terminal = m.status === "Cancelled" || m.status === "Completed";
                 const meta = metaFor(metas, m.token ?? config.contracts.token);
                 const resumeAt = mandatePauseUntil(m);
@@ -1771,7 +1694,7 @@ function AccountInner() {
                       <div>
                         <div className="flex flex-wrap items-center gap-2">
                           <Link
-                            href={`/mandates/?id=${m.id}`}
+                            href={routes.mandate(m.id)}
                             className="font-medium hover:underline text-soft focus:outline-none focus:ring-1 focus:ring-accent rounded"
                           >{tr("Mandate #")}{m.id}
                           </Link>
@@ -2000,6 +1923,20 @@ function AccountInner() {
                             {tr("Top up")} <Money amount={shortfall} meta={meta} />
                           </LoadingButton>
                         )}
+                        {sameToken && (
+                          <button
+                            type="button"
+                            className="btn-ghost"
+                            disabled={busy !== null || networkMismatch}
+                            aria-expanded={topUpFor === m.id}
+                            aria-controls={`topup-panel-${m.id}`}
+                            onClick={() =>
+                              setTopUpFor((open) => (open === m.id ? null : m.id))
+                            }
+                          >
+                            {tr("Extend coverage")}
+                          </button>
+                        )}
                         {/* Offered only against a contract that carries
                             pause_until; see `pauseSupported`. */}
                         {pauseSupported &&
@@ -2063,6 +2000,33 @@ function AccountInner() {
                           ))}
                         <button
                           type="button"
+                          className="btn-ghost"
+                          disabled={busy !== null || networkMismatch}
+                          aria-label={`Change plan for subscription #${m.id}`}
+                          onClick={() => {
+                            setError(null);
+                            setChangePlanFor(m.id);
+                          }}
+                        >{"Change plan"}</button>
+                        {changePlanFor === m.id && (
+                          <MandatePlanChangeModal
+                            mandate={m}
+                            metas={metas}
+                            busy={busy === `upgrade-${m.id}`}
+                            error={error}
+                            disabled={networkMismatch}
+                            onCancel={() => setChangePlanFor(null)}
+                            onConfirm={(planId) =>
+                              void run(`upgrade-${m.id}`, () =>
+                                payflow.upgrade(address!, signXdr, m.id, planId),
+                              ).then((ok) => {
+                                if (ok) setChangePlanFor(null);
+                              })
+                            }
+                          />
+                        )}
+                        <button
+                          type="button"
                           className="btn-ghost text-danger"
                           disabled={busy !== null || networkMismatch}
                           aria-label={tr("Cancel subscription #{0}", { "0": m.id })}
@@ -2096,6 +2060,36 @@ function AccountInner() {
                             </p>
                           </ConfirmDialog>
                         )}
+                      </div>
+                    )}
+
+                    {topUpFor === m.id && !terminal && !isReadOnly && sameToken && (
+                      <div
+                        id={`topup-panel-${m.id}`}
+                        className="mt-3 rounded-lg border border-edge bg-surface/40 p-3"
+                      >
+                        <p className="mb-2 text-sm font-medium">
+                          {tr("Extend coverage by whole periods")}
+                        </p>
+                        <DepositCoverageInput
+                          planAmount={nextChargeAmount(m) ?? BigInt(m.amount)}
+                          decimals={meta.decimals}
+                          symbol={meta.symbol}
+                          busy={busy === `deposit-periods-${m.id}`}
+                          disabled={busy !== null || networkMismatch}
+                          onDeposit={(depositAmount) =>
+                            void run(`deposit-periods-${m.id}`, () =>
+                              payflow.deposit(
+                                address!,
+                                signXdr,
+                                config.contracts.token,
+                                depositAmount,
+                              ),
+                            ).then((ok) => {
+                              if (ok) setTopUpFor(null);
+                            })
+                          }
+                        />
                       </div>
                     )}
 
@@ -2143,18 +2137,46 @@ function AccountInner() {
                             <label className="label" htmlFor={`transfer-to-${m.id}`}>
                               New wallet address
                             </label>
-                            <input
-                              id={`transfer-to-${m.id}`}
-                              className="input"
-                              placeholder="GABC…"
-                              value={transferTo}
-                              onChange={(e) => setTransferTo(e.target.value)}
-                              aria-invalid={Boolean(transferDisplayError)}
-                              aria-describedby={
-                                transferDisplayError ? `transfer-to-error-${m.id}` : undefined
-                              }
-                              disabled={busy !== null}
-                            />
+                            <div className="flex flex-wrap items-start gap-2">
+                              <input
+                                id={`transfer-to-${m.id}`}
+                                className="input min-w-0 flex-1"
+                                placeholder="G…, M… or name*domain.com"
+                                value={transferTo}
+                                onChange={(e) => setTransferTo(e.target.value)}
+                                aria-invalid={Boolean(transferDisplayError)}
+                                aria-describedby={
+                                  transferDisplayError ? `transfer-to-error-${m.id}` : undefined
+                                }
+                                disabled={busy !== null}
+                              />
+                              <QrScanner
+                                onScan={setTransferTo}
+                                label={tr("Scan transfer address QR code")}
+                              />
+                            </div>
+                            {transferRecipientState.resolving && (
+                              <p role="status" className="mt-1 text-xs text-muted">
+                                Resolving federation address…
+                              </p>
+                            )}
+                            {transferRecipientState.federation && !transferRecipientState.resolving && (
+                              <p role="status" className="mt-1 text-xs text-muted">
+                                Resolves to{" "}
+                                <span className="font-mono break-all">
+                                  {transferRecipientState.federation.address}
+                                </span>
+                              </p>
+                            )}
+                            {transferRecipientState.muxed && (
+                              <p role="status" className="mt-1 text-xs text-muted">
+                                Muxed address: pays base account{" "}
+                                <span className="font-mono break-all">
+                                  {transferRecipientState.muxed.account}
+                                </span>{" "}
+                                with id {transferRecipientState.muxed.id}.
+                              </p>
+                            )}
                             {transferDisplayError && (
                               <p
                                 id={`transfer-to-error-${m.id}`}
@@ -2172,7 +2194,8 @@ function AccountInner() {
                               busy !== null ||
                               networkMismatch ||
                               Boolean(transferDisplayError) ||
-                              !transferTo.trim()
+                              transferRecipientState.resolving ||
+                              !transferRecipientState.account
                             }
                             onClick={() => void transferConfirmed(m.id)}
                           >
@@ -2296,7 +2319,11 @@ function AccountInner() {
                   </div>
                 );
               }}
-                  />
+                          />
+                        </div>
+                      );
+                    },
+                  )}
                 </section>
               ))}
           </div>
@@ -2305,7 +2332,7 @@ function AccountInner() {
 
       <PaymentHistoryPanel
         state={payments}
-        onRetry={() => setPaymentsReload((value) => value + 1)}
+        onRetry={reloadPayments}
       />
 
       <ConfirmDialog

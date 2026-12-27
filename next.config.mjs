@@ -67,6 +67,12 @@ const nextConfig = {
   reactStrictMode: true,
   // Every route is client-rendered, so the app exports to plain static files.
   output: "export",
+  experimental: {
+    // Inline critical CSS for the initial viewport into <head> so the page
+    // renders without an unstyled flash on slow connections (issue #537).
+    // Requires the `beasties` dev dependency (Next 16's CSS inliner).
+    optimizeCss: true,
+  },
   basePath,
   assetPrefix: basePath || undefined,
   trailingSlash: true,

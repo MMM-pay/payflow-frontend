@@ -79,7 +79,7 @@ vi.mock("@/lib/chain", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/chain")>()),
   chainMandatesOf: chainMock.chainMandatesOf,
 }));
-vi.mock("@/lib/toml", () => ({ useOrgName: () => null }));
+vi.mock("@/lib/toml", () => ({ useOrgName: () => null, useOrgMeta: () => ({ name: null, url: null, urlText: null }) }));
 
 function mandate(overrides: Partial<ApiMandate> = {}): ApiMandate {
   return {

@@ -64,7 +64,7 @@ export function resolveTheme(
  * The `data-theme` attribute for a preference, or null when the OS should
  * decide. Null is what makes "system" reactive to OS changes without JS.
  */
-export function themeAttribute(
+function themeAttribute(
   preference: ThemePreference,
 ): ResolvedTheme | null {
   return preference === "system" ? null : preference;

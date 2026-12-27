@@ -33,7 +33,7 @@
  */
 
 /** A challenge transaction the wallet must sign, as `GET /api/auth` returns. */
-export interface AuthChallenge {
+interface AuthChallenge {
   /** Unsigned transaction XDR the wallet signs with `signXdr`. */
   transaction: string;
   /** Passphrase the challenge transaction is built for. */
@@ -41,7 +41,7 @@ export interface AuthChallenge {
 }
 
 /** A bearer token that authorizes merchant-only requests until `expiresAt`. */
-export interface MerchantToken {
+interface MerchantToken {
   /** The bearer string sent as `Authorization: Bearer <token>`. */
   token: string;
   /** Unix seconds after which the server will reject the token. */
@@ -56,10 +56,10 @@ export interface MerchantToken {
  * the browser and the backend is absorbed by the margin rather than by a
  * failed request.
  */
-export const TOKEN_REFRESH_MARGIN_SEC = 60;
+const TOKEN_REFRESH_MARGIN_SEC = 60;
 
 /** True when `token` is missing, malformed, or close enough to expiry to renew. */
-export function isTokenExpired(
+function isTokenExpired(
   token: MerchantToken | undefined | null,
   now: number,
   marginSec: number = TOKEN_REFRESH_MARGIN_SEC,
@@ -71,7 +71,7 @@ export function isTokenExpired(
 }
 
 /** Parses and validates the body of `GET /api/auth`. `null` means "not a challenge". */
-export function parseChallenge(body: unknown): AuthChallenge | null {
+function parseChallenge(body: unknown): AuthChallenge | null {
   if (!body || typeof body !== "object") return null;
   const record = body as Record<string, unknown>;
   const transaction = record.transaction;
@@ -82,7 +82,7 @@ export function parseChallenge(body: unknown): AuthChallenge | null {
 }
 
 /** Parses and validates the body of `POST /api/auth`. `null` means "not a token". */
-export function parseToken(body: unknown, address: string, now: number): MerchantToken | null {
+function parseToken(body: unknown, address: string, now: number): MerchantToken | null {
   if (!body || typeof body !== "object") return null;
   const record = body as Record<string, unknown>;
   const token = record.token;
@@ -99,7 +99,7 @@ export function parseToken(body: unknown, address: string, now: number): Merchan
  * and let another tab or user reuse it. Exported as a class so tests can hold
  * an isolated store without touching the module singleton.
  */
-export class MerchantSessionStore {
+class MerchantSessionStore {
   private readonly tokens = new Map<string, MerchantToken>();
 
   get(address: string): MerchantToken | undefined {
@@ -132,13 +132,13 @@ export class MerchantSessionStore {
  * orchestrator can remember "the backend does not serve SEP-10" without
  * giving up after a transient network blip.
  */
-export type ChallengeResult =
+type ChallengeResult =
   | { status: "ok"; challenge: AuthChallenge }
   | { status: "unsupported" }
   | { status: "error" };
 
 /** A token-submit outcome, distinguished for the same reason as `ChallengeResult`. */
-export type SubmitResult =
+type SubmitResult =
   | { status: "ok"; token: MerchantToken }
   | { status: "unsupported" }
   | { status: "error" };
@@ -160,7 +160,7 @@ export interface MerchantSessionDeps {
 }
 
 /** Fetch and validate the challenge transaction for `account`. */
-export async function fetchChallenge(
+async function fetchChallenge(
   deps: MerchantSessionDeps,
   signal?: AbortSignal,
 ): Promise<ChallengeResult> {
@@ -183,7 +183,7 @@ export async function fetchChallenge(
 }
 
 /** Submit the signed challenge and validate the returned token. */
-export async function submitChallenge(
+async function submitChallenge(
   deps: MerchantSessionDeps,
   signedXdr: string,
   signal?: AbortSignal,
@@ -220,7 +220,7 @@ export interface MerchantSession {
 }
 
 /** A fresh, isolated session for tests or a custom provider. */
-export function createMerchantSession(): MerchantSession {
+function createMerchantSession(): MerchantSession {
   return { store: new MerchantSessionStore(), unsupported: new Set() };
 }
 
@@ -343,10 +343,4 @@ export function clearMerchantSession(address?: string): void {
     merchantSession.store.clearAll();
     merchantSession.unsupported.clear();
   }
-}
-
-/** Test-only: reset all module state between tests. */
-export function resetMerchantSession(): void {
-  tokenProvider = null;
-  clearMerchantSession();
 }

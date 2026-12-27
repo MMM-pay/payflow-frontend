@@ -45,7 +45,7 @@ export function labelStorageKey(address: string): string {
  * Merely reading `window.localStorage` can throw when storage is disabled, so
  * that access is inside the guard too.
  */
-export function labelStorage(): Storage | null {
+function labelStorage(): Storage | null {
   try {
     if (typeof window === "undefined") return null;
     return window.localStorage;
@@ -117,7 +117,7 @@ function announceLabelChange(): void {
  * Call `listener` when a label changes in this tab or another one.
  * Returns an unsubscribe function.
  */
-export function subscribeToLabels(listener: () => void): () => void {
+function subscribeToLabels(listener: () => void): () => void {
   if (typeof window === "undefined") return () => {};
   const onStorage = (event: StorageEvent) => {
     // `key` is null when another tab clears all storage.

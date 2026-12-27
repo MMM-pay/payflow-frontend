@@ -10,6 +10,7 @@ import { useSearchParams } from "next/navigation";
 import { api, type ApiPlan } from "@/lib/api";
 import { chainPlans } from "@/lib/chain";
 import { config } from "@/lib/config";
+import { allowsHoverPrefetch, prefetchPlanDetail } from "@/lib/plan-prefetch";
 // The SDK-backed contract module loads on demand, so the Stellar SDK
 // stays out of this route's first-load bundle.
 import { payflow } from "@/lib/lazy-payflow";
@@ -27,9 +28,12 @@ import {
 import { metaFor, useTokenMetas } from "@/lib/token";
 import { filterAndSortPlans, type PlanPeriodOption, type PlanSortOption } from "@/lib/plans";
 import { formatUsdEstimate, formatUsdcEstimate, useXlmUsdPrice } from "@/lib/price";
-import { checkChargeLimit, confirmationFor } from "@/lib/subscribe-confirmation";
+import { checkChargeLimit, confirmationFor, subscribeReadiness } from "@/lib/subscribe-confirmation";
+import { SIGNATURE_CANCELLED_MESSAGE } from "@/lib/signature-error";
 import { observeContractRecord } from "@/lib/contract-compat";
+import { shouldShowConfetti } from "@/lib/first-subscription";
 import { Empty, MerchantAccount, Notice, Panel, SkeletonPlanCards, TimeAgo, TxLink } from "@/components/ui";
+import { ConfettiCelebration } from "@/components/ConfettiCelebration";
 import { useAction } from "@/lib/useAction";
 import { Search } from "@/components/Search";
 import { SubscriberGuide } from "@/components/SubscriberGuide";
@@ -37,7 +41,24 @@ import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { ContractVersionNotice } from "@/components/ContractVersionNotice";
 import { DepositCoverageInput } from "@/components/DepositCoverageInput";
 import { LoadingButton } from "@/components/LoadingButton";
+import { MandateSummary } from "@/components/MandateSummary";
 import { Money } from "@/components/Money";
+import { SignatureRejectedNotice } from "@/components/SignatureRejectedNotice";
+import { PayoutAddress } from "@/components/PayoutAddress";
+import { routes } from "@/lib/routes";
+
+type RetryAction =
+  | { kind: "subscribe"; plan: ApiPlan; limit: number; at: number }
+  | { kind: "deposit"; plan: ApiPlan; amount: bigint };
+
+interface DoneRecord {
+  plan: ApiPlan;
+  limit: number;
+  feeBps: number | null;
+  at: number;
+  address: string;
+  hash: string;
+}
 
 /** Remaining seats in words, without inventing a count the source cannot provide. */
 function seatsLabel(plan: ApiPlan, now: number, tr: Translation): string {
@@ -179,9 +200,13 @@ function SubscribeInner() {
   const router = usePrefetchRouter();
   const prefetchPlan = useCallback(
     (planId: number) => {
+      // Touch-first screens never hover; do not spend RPC or API requests on a
+      // pointer event that only means the user tapped a card.
+      if (!allowsHoverPrefetch()) return;
+      prefetchPlanDetail(planId);
       try {
         if (router && typeof router.prefetch === "function") {
-          router.prefetch(`/subscribe/?plan=${planId}`);
+          router.prefetch(routes.subscribe(planId));
         }
       } catch {
         // ignore
@@ -196,6 +221,8 @@ function SubscribeInner() {
   const periodParam = (searchParams?.get("period") as PlanPeriodOption) || "all";
   const queryParam = searchParams?.get("q") ?? "";
   const tokenParam = searchParams?.get("token") ?? "all";
+  // ?ref=<address> applies a referral to the subscription if the plan supports it.
+  const referralParam = searchParams?.get("ref") ?? null;
 
   const [sort, setSort] = useState<PlanSortOption>(sortParam);
   const [period, setPeriod] = useState<PlanPeriodOption>(periodParam);
@@ -220,6 +247,7 @@ function SubscribeInner() {
   // tracks that an action is running, not which plan or what it returned.
   const [busy, setBusy] = useState<number | null>(null);
   const [done, setDone] = useState<string | null>(null);
+  const [showConfetti, setShowConfetti] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
   // The key of the last subscribe attempt, kept after it finishes so its
   // failure is still readable once no plan is busy any more.
@@ -243,6 +271,10 @@ function SubscribeInner() {
   const [feeBps, setFeeBps] = useState<number | null>(null);
   const [feeLoading, setFeeLoading] = useState(false);
   const feeReading = useRef(false);
+  // The last action that failed, so a cancelled wallet prompt can offer an
+  // obvious retry without making the subscriber re-enter the plan terms.
+  const [lastAttempt, setLastAttempt] = useState<RetryAction | null>(null);
+  const [doneRecord, setDoneRecord] = useState<DoneRecord | null>(null);
   const { priceData: xlmPrice } = useXlmUsdPrice();
 
   const [now, setNow] = useState(() => Math.floor(Date.now() / 1000));
@@ -445,12 +477,26 @@ function SubscribeInner() {
 
   function confirmSubscription() {
     if (!pending || !confirmation) return;
-    const { plan, limit } = pending;
+    const { plan, limit, at, address: pendingAddress } = pending;
     // Close before signing: the wallet popup belongs on top of the page, not of
     // a modal, and closing hands focus back to the Subscribe button that opened
     // it. Progress and any error are then reported by the page itself.
     setPending(null);
-    void subscribe(plan, limit);
+    void subscribe(plan, limit, at, pendingAddress);
+  }
+
+  function retryLastAttempt() {
+    if (!lastAttempt) return;
+    setError(null);
+    if (lastAttempt.kind === "deposit") {
+      void depositFor(lastAttempt.plan, lastAttempt.amount);
+    } else {
+      void subscribe(
+        lastAttempt.plan,
+        lastAttempt.limit,
+        Math.floor(Date.now() / 1000),
+      );
+    }
   }
 
   async function depositFor(plan: ApiPlan, amount: bigint) {
@@ -468,6 +514,7 @@ function SubscribeInner() {
     }
     setDepositBusy(plan.id);
     setError(null);
+    setLastAttempt({ kind: "deposit", plan, amount });
     try {
       const hash = await payflow.deposit(
         address,
@@ -481,6 +528,8 @@ function SubscribeInner() {
         amount,
       );
       setDone(hash);
+      setLastAttempt(null);
+      if (shouldShowConfetti()) setShowConfetti(true);
       const bal = await payflow.vaultBalance(address ?? config.readSource, address, plan.token);
       setVaultBalances((m) => ({ ...m, [plan.token]: bal }));
     } catch (err) {
@@ -490,8 +539,13 @@ function SubscribeInner() {
     }
   }
 
-  async function subscribe(plan: ApiPlan, limit: number) {
-    if (!address) {
+  async function subscribe(
+    plan: ApiPlan,
+    limit: number,
+    at: number = Math.floor(Date.now() / 1000),
+    subscriber: string | null = address,
+  ) {
+    if (!address || !subscriber) {
       setError(tr("Connect a wallet first."));
       return;
     }
@@ -504,8 +558,10 @@ function SubscribeInner() {
       setError(blocked);
       return;
     }
+    setLastAttempt({ kind: "subscribe", plan, limit, at });
     setBusy(plan.id);
     setDone(null);
+    setDoneRecord(null);
     setLocalError(null);
     reset(`subscribe-${plan.id}`);
     setLastKey(`subscribe-${plan.id}`);
@@ -529,6 +585,7 @@ function SubscribeInner() {
         },
         plan.id,
         limit,
+        referralParam ?? undefined,
       );
       setDoneTrial(
         trialSeconds(plan) > 0
@@ -539,7 +596,19 @@ function SubscribeInner() {
       return hash;
     });
     setBusy(null);
-    if (hash) setDone(hash);
+    if (hash) {
+      setDone(hash);
+      setDoneRecord({
+        plan,
+        limit,
+        feeBps,
+        at,
+        address: subscriber,
+        hash,
+      });
+      setLastAttempt(null);
+      if (shouldShowConfetti()) setShowConfetti(true);
+    }
   }
 
   const active = useMemo(() => (plans ?? []).filter((p) => p.active === 1), [plans]);
@@ -610,6 +679,7 @@ function SubscribeInner() {
           now: pending.at,
         })
       : null;
+  const signatureCancelled = error === SIGNATURE_CANCELLED_MESSAGE;
   const pendingPlan = confirmation && pending ? pending.plan : null;
   const pendingName = pendingPlan
     ? pendingPlan.name || tr("Plan #{0}", { "0": pendingPlan.id })
@@ -623,10 +693,10 @@ function SubscribeInner() {
           {sharedPlan ? sharedPlan.name || tr("Available plans") : tr("Available plans")}
         </h1>
         <p className="mt-1 text-sm text-muted">{tr("Subscribing opens a mandate. Fund your vault on the")}{" "}
-          <Link href="/account" className="text-accent hover:underline">{tr("account page")}</Link>{" "}{tr("or charges will fail for lack of balance.")}</p>
+          <Link href={routes.account()} className="text-accent hover:underline">{tr("account page")}</Link>{" "}{tr("or charges will fail for lack of balance.")}</p>
         {shared.kind === "plan" && (
           <p className="mt-2 text-sm">
-            <Link href="/subscribe/" className="text-accent hover:underline">
+            <Link href={routes.catalogue()} className="text-accent hover:underline">
               {tr("See all plans")}
             </Link>
           </p>
@@ -650,8 +720,17 @@ function SubscribeInner() {
       )}
       <ContractVersionNotice />
       {/* Announced as soon as it appears: a keyboard or screen-reader user
-          should not have to hunt for the reason a subscribe attempt failed. */}
-      {error && <Notice tone="error" role="alert">{translateMessage(error)}</Notice>}
+          should not have to hunt for the reason a subscribe attempt failed.
+          A rejected wallet prompt is not a failure, so it says nothing was
+          sent and offers an immediate retry instead. */}
+      {signatureCancelled && lastAttempt ? (
+        <SignatureRejectedNotice onRetry={retryLastAttempt} />
+      ) : error ? (
+        <Notice tone="error" role="alert">{translateMessage(error)}</Notice>
+      ) : null}
+      {showConfetti && (
+        <ConfettiCelebration onDone={() => setShowConfetti(false)} />
+      )}
       {done && (
         <Notice tone="ok" role="status">{tr("Subscribed. Transaction")}{" "}<TxLink hash={done} />
           {doneTrial && (
@@ -661,9 +740,25 @@ function SubscribeInner() {
           )}
         </Notice>
       )}
+      {doneRecord && doneRecord.hash === done && (
+        <MandateSummary
+          input={{
+            plan: doneRecord.plan,
+            limit: doneRecord.limit,
+            feeBps: doneRecord.feeBps,
+            now: doneRecord.at,
+            subscriber: doneRecord.address,
+            hash: doneRecord.hash,
+          }}
+          meta={metaFor(metas, doneRecord.plan.token)}
+        />
+      )}
 
       {plans === null ? (
+        <div className="space-y-4">
+          <div className="h-12 w-full rounded-lg bg-fg/5 animate-pulse" />
         <SkeletonPlanCards label={tr("Loading plans")} />
+        </div>
       ) : loadFailed ? (
         <Empty
           title={tr("Could not load plans")}
@@ -683,14 +778,14 @@ function SubscribeInner() {
           <Empty
             title={tr("No plans yet")}
             action={
-              <Link href="/merchant" className="btn-primary">{tr("Publish a plan")}</Link>
+              <Link href={routes.merchant()} className="btn-primary">{tr("Publish a plan")}</Link>
             }
           >{tr("Nothing has been published on this deployment yet. Publish a plan from the merchant page — it is written straight to the contract, so it appears here with or without the indexer.")}</Empty>
         ) : (
           <Empty
             title={tr("No active plans right now")}
             action={
-              <Link href="/merchant" className="btn-primary">{tr("Publish a plan")}</Link>
+              <Link href={routes.merchant()} className="btn-primary">{tr("Publish a plan")}</Link>
             }
           >{tr("Every plan on this list is deactivated, so there is nothing to subscribe to at the moment. Check back later, or publish your own plan from the merchant page.")}</Empty>
         )
@@ -812,12 +907,24 @@ function SubscribeInner() {
           ) : (
             <div className="grid gap-4 sm:grid-cols-2">
               {filteredPlans.map((plan) => {
-                const cap = checkChargeLimit(maxCharges[plan.id]);
                 const meta = metaFor(metas, plan.token);
                 const currentBal = vaultBalances[plan.token] ?? 0n;
                 const funded = currentBal >= BigInt(plan.amount);
                 const badge = trialBadge(plan);
                 const availability = planAvailability(plan, now);
+                const readiness = subscribeReadiness({
+                  address,
+                  networkMismatch,
+                  planReason: availability.reason,
+                  maxCharges: maxCharges[plan.id],
+                });
+                const cap = readiness.chargeLimit;
+                const reasonIds = [
+                  readiness.walletReason ? `subscribe-wallet-${plan.id}` : null,
+                  readiness.networkReason ? `subscribe-network-${plan.id}` : null,
+                  availability.reason ? `availability-${plan.id}` : null,
+                  !cap.ok ? `limit-error-${plan.id}` : null,
+                ].filter((id): id is string => id !== null);
                 const usdEstimate =
                   meta.symbol === "XLM" && xlmPrice
                     ? formatUsdString(formatUsdEstimate(plan.amount, xlmPrice.price, xlmPrice.decimals, meta.decimals))
@@ -909,6 +1016,10 @@ function SubscribeInner() {
                         <span className="text-muted">{tr("Merchant")}</span>
                         <MerchantAccount value={plan.merchant} />
                       </div>
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+                        <span className="text-muted">{tr("Payout address")}</span>
+                        <PayoutAddress value={plan.merchant} />
+                      </div>
 
                       <div>
                         <label className="label" htmlFor={`limit-${plan.id}`}>{tr("Charge limit (0 = open-ended)")}</label>
@@ -929,7 +1040,7 @@ function SubscribeInner() {
                             // through the vault controls to reach Subscribe.
                             if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
                             e.preventDefault();
-                            if (busy === null) openConfirmation(plan);
+                            if (busy === null && readiness.ready) openConfirmation(plan);
                           }}
                         />
                         {!cap.ok && (
@@ -958,10 +1069,23 @@ function SubscribeInner() {
                                 planAmount={plan.amount}
                                 decimals={meta.decimals}
                                 symbol={meta.symbol}
+                                periodSeconds={plan.period}
+                                feeBps={feeBps}
                                 busy={depositBusy === plan.id}
                                 disabled={depositBusy !== null || !address || networkMismatch}
                                 onDeposit={(amount) => depositFor(plan, amount)}
                               />
+                            )}
+
+                            {readiness.walletReason && (
+                              <p id={`subscribe-wallet-${plan.id}`} className="text-xs text-muted">
+                                {tr(readiness.walletReason)}
+                              </p>
+                            )}
+                            {readiness.networkReason && (
+                              <p id={`subscribe-network-${plan.id}`} className="text-xs text-muted">
+                                {tr(readiness.networkReason)}
+                              </p>
                             )}
 
                             <LoadingButton
@@ -969,10 +1093,8 @@ function SubscribeInner() {
                               className="w-full"
                               loading={busy === plan.id}
                               loadingText={tr("Confirming…")}
-                              disabled={
-                                busy !== null || !address || networkMismatch || availability.reason !== null
-                              }
-                              aria-describedby={availability.reason ? `availability-${plan.id}` : undefined}
+                              disabled={busy !== null || !readiness.ready}
+                              aria-describedby={reasonIds.length > 0 ? reasonIds.join(" ") : undefined}
                               onClick={(e) => {
                                 e.stopPropagation();
                                 openConfirmation(plan);
@@ -1060,11 +1182,29 @@ function SubscribeInner() {
               <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
                 <dt className="text-muted">{tr("First charge")}</dt>
                 <dd>
-                  {confirmation.firstChargeDueNow
-                    ? tr("Due now")
-                    : `${formatDate(confirmation.firstChargeAt)} (${formatWhen(confirmation.firstChargeAt)})`}
+                  <span>
+                    {confirmation.firstChargeDueNow
+                      ? tr("Due now")
+                      : `${formatDate(confirmation.firstChargeAt)} (${formatWhen(confirmation.firstChargeAt)})`}
+                  </span>
+                  <span className="ms-2 text-muted">
+                    · {formatAmount(confirmation.firstChargeAmount, pendingMeta)}
+                  </span>
                 </dd>
               </div>
+              {confirmation.nextChargeAt !== null && confirmation.nextChargeAmount !== null && (
+                <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+                  <dt className="text-muted">{tr("Next charge")}</dt>
+                  <dd>
+                    <time dateTime={new Date(confirmation.nextChargeAt * 1000).toISOString()}>
+                      {formatDate(confirmation.nextChargeAt)} ({formatWhen(confirmation.nextChargeAt)})
+                    </time>
+                    <span className="ms-2 text-muted">
+                      · {formatAmount(confirmation.nextChargeAmount, pendingMeta)}
+                    </span>
+                  </dd>
+                </div>
+              )}
               {confirmation.lastChargeAt !== null && (
                 <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
                   <dt className="text-muted">{tr("Final charge")}</dt>
@@ -1082,6 +1222,12 @@ function SubscribeInner() {
                   ? tr("This cap ends the mandate automatically: its only charge is due {0} ({1}). Once that charge settles, no further charges are taken and the mandate completes — there is nothing left to cancel.", { "0": formatDate(confirmation.lastChargeAt), "1": formatWhen(confirmation.lastChargeAt) })
                   : tr("This cap ends the mandate automatically: the final charge is number {0} of the {1} authorised in total, due {2} ({3}). After it settles, no further charges are taken and the mandate completes. Cancel from your account page before then to stop it sooner.", { "0": confirmation.limit, "1": formatAmount(confirmation.totalCommitment, pendingMeta), "2": formatDate(confirmation.lastChargeAt), "3": formatWhen(confirmation.lastChargeAt) })}
               </p>
+            )}
+            {referralParam && (
+              <div className="mt-2 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+                <dt className="text-muted">{tr("Referred by")}</dt>
+                <dd className="mono truncate text-sm">{referralParam}</dd>
+              </div>
             )}
             {confirmation.fee === null && !feeLoading && (
               <p className="mt-3 text-xs text-muted">

@@ -7,7 +7,12 @@ import { useReducedMotion } from "@/lib/useReducedMotion";
 import { useId, useMemo, useState } from "react";
 import type { TokenMeta } from "@/lib/format";
 import { scaleSeries, toPolyline, totalNet, type BucketSize, type RevenuePoint } from "@/lib/revenue";
+
+function totalGross(points: RevenuePoint[]): bigint {
+  return points.reduce((sum, p) => sum + p.gross, 0n);
+}
 import { Money } from "@/components/Money";
+import { chartColor } from "@/lib/chart-theme";
 
 /**
  * Net revenue over time, drawn with plain SVG.
@@ -45,17 +50,27 @@ export function RevenueChart({
   const reducedMotion = useReducedMotion();
   const reducedData = useReducedData();
   const [showVisual, setShowVisual] = useState(false);
+  const [view, setView] = useState<"net" | "gross">("net");
   const deferVisual = reducedData && !showVisual;
+  // Reuse scaleSeries (which reads .net) by mapping gross into the net field
+  // when the gross view is active. No library change needed.
+  const viewPoints = useMemo(
+    () => view === "gross" ? points.map((p) => ({ ...p, net: p.gross })) : points,
+    [points, view],
+  );
   const scaled = useMemo(
-    () => (deferVisual ? [] : scaleSeries(points, WIDTH, HEIGHT, PADDING)),
-    [points, deferVisual],
+    () => (deferVisual ? [] : scaleSeries(viewPoints, WIDTH, HEIGHT, PADDING)),
+    [viewPoints, deferVisual],
   );
   const render = useMemo(
     () => (value: bigint) => formatAmount(value, meta, meta.decimals),
     [meta, formatAmount],
   );
-  const summary = describeSeries(points, size, render);
-  const allZero = points.length > 0 && totalNet(points) === 0n;
+  const baseSummary = describeSeries(viewPoints, size, render);
+  const summary = view === "gross"
+    ? baseSummary.replace("Net revenue", "Gross revenue")
+    : baseSummary;
+  const allZero = points.length > 0 && (view === "gross" ? totalGross(points) : totalNet(points)) === 0n;
 
   // At most five labels on the axis: one per pixel column would be unreadable
   // and a screen reader would announce every one of them.
@@ -63,6 +78,28 @@ export function RevenueChart({
 
   return (
     <div className="space-y-3">
+      <div
+        className="flex rounded-lg border border-edge bg-surface/30 self-start"
+        role="group"
+        aria-label={tr("Revenue view")}
+      >
+        <button
+          type="button"
+          className={`px-3 py-1 text-xs rounded-s-md ${view === "net" ? "bg-accent text-white" : "text-muted hover:text-fg"}`}
+          aria-pressed={view === "net"}
+          onClick={() => setView("net")}
+        >
+          {tr("Net (after fees)")}
+        </button>
+        <button
+          type="button"
+          className={`px-3 py-1 text-xs rounded-e-md ${view === "gross" ? "bg-accent text-white" : "text-muted hover:text-fg"}`}
+          aria-pressed={view === "gross"}
+          onClick={() => setView("gross")}
+        >
+          {tr("Gross")}
+        </button>
+      </div>
       {deferVisual ? (
         <div
           role="region"
@@ -101,6 +138,9 @@ export function RevenueChart({
               <polyline
                 points={toPolyline(scaled)}
                 fill="none"
+                // Painted from the theme's --chart-1 CSS variable, so a manual
+                // light/dark switch repaints the line without a re-render.
+                style={{ stroke: chartColor(0) }}
                 className={`stroke-accent ${reducedMotion ? "transition-none" : "transition-[stroke] duration-200"}`}
                 strokeWidth={2}
                 strokeLinejoin="round"
@@ -157,7 +197,7 @@ export function RevenueChart({
               <tr className="border-t border-edge font-medium">
                 <th scope="row" className="py-1.5 pe-3 text-start font-medium">{tr("Total")}</th>
                 <td className="sr-only" colSpan={2} />
-                <td className="py-1.5 text-end"><Money amount={totalNet(points)} meta={meta} /></td>
+                <td className="py-1.5 text-end"><Money amount={view === "gross" ? totalGross(points) : totalNet(points)} meta={meta} /></td>
               </tr>
             </tfoot>
           </table>

@@ -112,7 +112,7 @@ describe("PlanPageClient recent charges table", () => {
     const table = screen.getByRole("table", { name: "Recent charges" });
     const headers = Array.from(table.querySelectorAll("thead th"));
     expect(headers.map((header) => header.textContent)).toEqual([
-      "Mandate", "Subscriber", "Amount", "Fee", "Net", "Tx hash",
+      "Mandate", "Subscriber", "Amount", "Fee", "Net", "Tx hash", "Receipt",
     ]);
     expect(headers.every((header) => header.getAttribute("scope") === "col")).toBe(true);
     const region = screen.getByRole("region", { name: "Charge history table" });
@@ -121,8 +121,12 @@ describe("PlanPageClient recent charges table", () => {
     region.focus();
     expect(document.activeElement).toBe(region);
 
-    // Non-monetary columns are not monospaced.
+    // The first column identifies the row, so it is a row header, and
+    // non-monetary columns are not monospaced.
     const mandateCell = screen.getByRole("table").querySelector("tbody tr")?.children[0];
+    expect(mandateCell?.tagName).toBe("TH");
+    expect(mandateCell?.getAttribute("scope")).toBe("row");
     expect(mandateCell?.className).not.toContain("font-mono");
+    expect(table.querySelector("caption")?.textContent).toBe("Recent charges");
   });
 });

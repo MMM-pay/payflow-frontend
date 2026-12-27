@@ -28,7 +28,7 @@ export const RECOMMENDED_WALLETS: readonly InstallableWallet[] = [
 ];
 
 /** The part of the kit's `getSupportedWallets()` entries this check reads. */
-export interface DetectedWallet {
+interface DetectedWallet {
   id: string;
   isAvailable: boolean;
 }

@@ -7,6 +7,7 @@ import { createTranslation, translateMessage } from "@/i18n/translate";
 import { presentation } from "@/i18n/presentation";
 import de from "@/i18n/de.json";
 import en from "@/i18n/en.json";
+import es from "@/i18n/es.json";
 import fr from "@/i18n/fr.json";
 
 describe("English and French financial presentation", () => {
@@ -84,9 +85,35 @@ describe("German financial presentation", () => {
   });
 });
 
+describe("Spanish financial presentation", () => {
+  it("uses Latin American separators, dates and relative times", () => {
+    expect(formatAmount(123456789n, "es", undefined, 7)).toBe("12.3456789 XLM");
+    expect(formatAmount(90071992547409931n, "es", undefined, 7)).toBe("9,007,199,254.7409931 XLM");
+    const instant = Date.UTC(2026, 0, 2, 0, 5) / 1000;
+    expect(formatDate(instant, "es")).toContain("2026");
+    expect(formatDate(instant, "es")).toContain("2");
+    expect(formatExactTime(instant, "es")).toMatch(/12:05/);
+    expect(formatWhen(instant + 86400, "es", instant * 1000)).toBe("dentro de 1 día");
+    expect(formatWhen(instant + 20, "es", instant * 1000)).toBe("vence ahora");
+    expect(formatWhen(instant - 20, "es", instant * 1000)).toBe("justo ahora");
+    expect(formatPeriod(604800 * 2, "es")).toBe("cada 2 semanas");
+    expect(formatPeriod(86400, "es")).toBe("por día");
+    expect(parseAmount("1.234", 7, "es-419")).toBe(12340000n);
+    expect(parseAmount("1,234.5", 7, "es-419")).toBe(12345000000n);
+  });
+  it("localizes trial, churn, MRR and validator text in Spanish", () => {
+    const p = presentation("es");
+    expect(p.trialBadge({ trial: 3 * 86400 })).toBe("Prueba gratuita: 3 días");
+    expect(p.formatTrialLength(3 * 86400)).toBe("3 días");
+    expect(createTranslation("es")("Plan #{0}", { 0: 1234 })).toBe("Plan #1,234");
+    expect(translateMessage("es", "At most 6 decimal places.")).toBe("Como máximo 6 decimales.");
+    expect(translateMessage("es", "That plan does not exist.")).toBe("Ese plan no existe.");
+  });
+});
+
 describe("catalog completeness and application errors", () => {
-  it("has French and German translations with matching interpolation tokens for every English key", () => {
-    for (const [name, catalog] of [["French", fr], ["German", de]] as const) {
+  it("has French, German and Spanish translations with matching interpolation tokens for every English key", () => {
+    for (const [name, catalog] of [["French", fr], ["German", de], ["Spanish", es]] as const) {
       const entries = catalog as Record<string, string>;
       expect(Object.keys(entries).sort(), name).toEqual(Object.keys(en).sort());
       for (const key of Object.keys(en)) {

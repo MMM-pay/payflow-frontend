@@ -13,7 +13,15 @@ const PRICE = 5_000_000n; // 0.5 XLM per period
 
 afterEach(cleanup);
 
-function setup(overrides: { busy?: boolean; disabled?: boolean } = {}) {
+function setup(
+  overrides: {
+    busy?: boolean;
+    disabled?: boolean;
+    periodSeconds?: number;
+    feeBps?: number | null;
+    warnBelowPeriods?: number;
+  } = {},
+) {
   const onDeposit = vi.fn();
   render(
     <DepositCoverageInput
@@ -78,5 +86,47 @@ describe("DepositCoverageInput", () => {
     expect((screen.getByRole("button", { name: "Deposit" }) as HTMLButtonElement).disabled).toBe(
       true,
     );
+  });
+
+  it("shows how long the entered deposit covers in plain time beside the amount", () => {
+    setup();
+    // Default period is 30 days, so the suggested three periods is three months.
+    expect(screen.getByText("Covers about 3 months")).toBeTruthy();
+    const amount = screen.getByLabelText("Amount (XLM)");
+    expect(amount.getAttribute("aria-describedby")).toContain("-hint");
+
+    fireEvent.change(amount, { target: { value: "2" } });
+    expect(screen.getByText("Covers about 4 months")).toBeTruthy();
+
+    fireEvent.change(screen.getByLabelText("Periods"), { target: { value: "1" } });
+    expect(screen.getByText("Covers about 1 month")).toBeTruthy();
+  });
+
+  it("uses the plan's billing period for the plain-time estimate", () => {
+    setup({ periodSeconds: 86_400 });
+    expect(screen.getByText("Covers about 3 days")).toBeTruthy();
+  });
+
+  it("warns gently when the deposit covers less than one full period", () => {
+    const { onDeposit } = setup();
+    fireEvent.change(screen.getByLabelText("Amount (XLM)"), { target: { value: "0.25" } });
+
+    const warning = screen.getByRole("status");
+    expect(warning.textContent).toContain("does not cover a full period plus fees");
+    expect(warning.textContent).toContain("0.25 XLM");
+    expect(warning.className).toContain("text-warn");
+    // A partial period is still a valid deposit; the warning is advisory only.
+    expect((screen.getByLabelText("Periods") as HTMLInputElement).value).toBe("");
+    fireEvent.click(screen.getByRole("button", { name: "Deposit" }));
+    expect(onDeposit).toHaveBeenCalledWith(2_500_000n);
+  });
+
+  it("warns when the fee pushes a one-period deposit below the minimum", () => {
+    setup({ feeBps: 100 });
+    fireEvent.change(screen.getByLabelText("Amount (XLM)"), { target: { value: "0.5" } });
+    expect(screen.getByRole("status").textContent).toContain("0.005 XLM");
+
+    fireEvent.change(screen.getByLabelText("Amount (XLM)"), { target: { value: "0.505" } });
+    expect(screen.queryByRole("status")).toBeNull();
   });
 });

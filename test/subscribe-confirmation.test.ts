@@ -4,6 +4,7 @@ import {
   CHARGE_LIMIT_MESSAGE,
   checkChargeLimit,
   confirmationFor,
+  subscribeReadiness,
 } from "@/lib/subscribe-confirmation";
 
 /**
@@ -110,6 +111,31 @@ describe("confirmationFor: charge timing and cap", () => {
     expect(result.lastChargeAt).toBe(NOW);
     expect(result.totalCommitment).toBe(300n);
   });
+
+  it("derives the first and next charge dates and amounts", () => {
+    const result = summary();
+    expect(result.firstChargeAmount).toBe(50_000_000n);
+    expect(result.nextChargeAt).toBe(NOW + 2_592_000);
+    expect(result.nextChargeAmount).toBe(50_000_000n);
+  });
+
+  it("puts the next charge after a trial and hides it for a one-charge cap", () => {
+    const trial = summary({ plan: { ...PLAN, trial: 86_400 } });
+    expect(trial.nextChargeAt).toBe(NOW + 86_400 + 2_592_000);
+
+    const single = summary({ limit: 1 });
+    expect(single.nextChargeAt).toBeNull();
+    expect(single.nextChargeAmount).toBeNull();
+
+    const two = summary({ limit: 2 });
+    expect(two.nextChargeAt).toBe(NOW + 2_592_000);
+  });
+
+  it("has no next charge when the period is malformed", () => {
+    const result = summary({ plan: { amount: "100", period: 0 } });
+    expect(result.nextChargeAt).toBeNull();
+    expect(result.nextChargeAmount).toBeNull();
+  });
 });
 
 describe("checkChargeLimit", () => {
@@ -136,5 +162,32 @@ describe("checkChargeLimit", () => {
       ok: false,
       message: CHARGE_LIMIT_MESSAGE,
     });
+  });
+});
+
+describe("subscribeReadiness", () => {
+  it("is ready only when the wallet, network, plan and charge limit are valid", () => {
+    expect(
+      subscribeReadiness({
+        address: "GSUBSCRIBER",
+        networkMismatch: false,
+        planReason: null,
+        maxCharges: "0",
+      }).ready,
+    ).toBe(true);
+
+    const blocked = subscribeReadiness({
+      address: null,
+      networkMismatch: true,
+      planReason: "This plan is full. No seats are available.",
+      maxCharges: "2.5",
+    });
+    expect(blocked.ready).toBe(false);
+    expect(blocked.reasons).toEqual([
+      "Connect a wallet first.",
+      "Switch your wallet to the correct network first.",
+      "This plan is full. No seats are available.",
+      CHARGE_LIMIT_MESSAGE,
+    ]);
   });
 });

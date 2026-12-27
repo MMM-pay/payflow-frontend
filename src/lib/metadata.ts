@@ -39,7 +39,7 @@ export const PAGES = pagesJson as {
  * Where the site lives. Overridable so a fork on another host (or a local
  * preview) can point its share links at itself.
  */
-export const SITE_ORIGIN = (
+const SITE_ORIGIN = (
   process.env.NEXT_PUBLIC_SITE_URL ?? "https://mmm-pay.github.io"
 ).replace(/\/+$/, "");
 
@@ -48,7 +48,7 @@ export const SITE_ORIGIN = (
  * site from `/<repo>`, so this is `/payflow-frontend` there and empty
  * everywhere else.
  */
-export const BASE_PATH = (process.env.NEXT_PUBLIC_BASE_PATH ?? "").replace(/\/+$/, "");
+const BASE_PATH = (process.env.NEXT_PUBLIC_BASE_PATH ?? "").replace(/\/+$/, "");
 
 /**
  * An absolute URL for a path inside the app, base path included.

@@ -43,7 +43,7 @@ jobs:
           # Contract-only mode, like the public demo: no payflow-backend.
           NEXT_PUBLIC_API_URL: ""
       - name: Run Lighthouse with budgets
-        uses: treosh/lighthouse-ci-action@v12
+        uses: treosh/lighthouse-ci-action@v13
         with:
           configPath: ./lighthouserc.json
           uploadArtifacts: true

@@ -65,7 +65,7 @@ export const KNOWN_FIELDS: Record<ContractKind, readonly string[]> = {
 };
 
 /** The mandate status variants this build has copy and behaviour for. */
-export const KNOWN_MANDATE_STATUSES: readonly string[] = [
+const KNOWN_MANDATE_STATUSES: readonly string[] = [
   "Active",
   "Paused",
   "Cancelled",

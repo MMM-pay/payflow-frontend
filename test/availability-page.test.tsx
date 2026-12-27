@@ -75,6 +75,9 @@ it.each(["disconnected", "wrong network"])("prevents submission when %s", async 
   mocks.plans.mockResolvedValue({ plans: [plan()] });
   render(<SubscribePage />);
   const button = await screen.findByRole("button", { name: state === "disconnected" ? "Connect wallet" : "Wrong network" });
+  // Either way the submit guard (#271) states the reason next to the button and
+  // disables it, so nothing can be submitted. "Connect wallet" remains the
+  // visible next step when disconnected (#540, see subscribe-no-wallet.test.tsx).
   expect((button as HTMLButtonElement).disabled).toBe(true);
 });
 it("rechecks seats before submitting", async () => {

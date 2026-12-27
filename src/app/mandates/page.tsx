@@ -19,6 +19,7 @@ import { discountBps, discountedAmount, remainingDiscountCharges } from "@/lib/d
 import {
   AddressLink,
   Badge,
+  Breadcrumbs,
   Empty,
   Notice,
   Panel,
@@ -241,6 +242,13 @@ function MandateDetailsInner() {
 
   return (
     <div className="space-y-6">
+      <Breadcrumbs
+        items={[
+          { label: "Home", href: "/" },
+          { label: "Account", href: "/account" },
+          { label: `${tr("Mandate #")}${mandate.id}` },
+        ]}
+      />
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <div className="flex flex-wrap items-center gap-3">

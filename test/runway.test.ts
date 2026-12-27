@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { computeVaultRunway, formatRunway } from "@/lib/runway";
+import { computeVaultRunway, formatRunway, nextDueCharge } from "@/lib/runway";
 import type { ApiMandate } from "@/lib/api";
 
 function mockMandate(overrides: Partial<ApiMandate> = {}): ApiMandate {
@@ -212,5 +212,31 @@ describe("Vault runway calculation (#22)", () => {
       headline: "Covers 5 charges",
       detail: "Runs out on t=500 when the next charge falls due.",
     });
+  });
+});
+
+describe("nextDueCharge (#292)", () => {
+  it("returns null without mandates or when none can still be charged", () => {
+    expect(nextDueCharge(null)).toBeNull();
+    expect(nextDueCharge([])).toBeNull();
+    expect(nextDueCharge([mockMandate({ status: "Cancelled" })])).toBeNull();
+    expect(nextDueCharge([mockMandate({ max_charges: 3, charges_made: 3 })])).toBeNull();
+  });
+
+  it("picks the soonest active charge", () => {
+    const next = nextDueCharge([
+      mockMandate({ id: 1, next_charge: 1700000500, amount: "10000000" }),
+      mockMandate({ id: 2, next_charge: 1700000100, amount: "30000000" }),
+      mockMandate({ id: 3, next_charge: 1700000050, status: "Paused", amount: "99" }),
+    ]);
+    expect(next).toEqual({ due: 1700000100, amount: 30000000n, mandateId: 2 });
+  });
+
+  it("ignores mandates on another token", () => {
+    const next = nextDueCharge(
+      [mockMandate({ id: 1, token: "COTHERTOKEN" }), mockMandate({ id: 2, next_charge: 1700009999 })],
+      "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
+    );
+    expect(next?.mandateId).toBe(2);
   });
 });

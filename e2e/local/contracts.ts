@@ -68,8 +68,13 @@ export async function installTestWallet(page: Page, secret: string, networkPassp
 export async function connectTestWallet(page: Page, address: string) {
   await page.getByRole("banner").getByRole("button", { name: "Connect wallet" }).click();
   await page.getByText("E2E test wallet", { exact: true }).click();
-  // The header's address button carries the full address in its title.
-  await expect(page.getByTitle(new RegExp(`^${address}`))).toBeVisible({ timeout: 20_000 });
+  // The header's address button carries the full address in its title. Scope
+  // the match to the banner: pages such as the merchant dashboard show the
+  // same address again (payout account), which an unscoped title match would
+  // pick up as a second element.
+  await expect(
+    page.getByRole("banner").getByTitle(new RegExp(`^${address}`)),
+  ).toBeVisible({ timeout: 20_000 });
 }
 
 /** Approve the app's action-specific review before the wallet signs. */

@@ -1,5 +1,5 @@
 import { fromStroops, XLM, type TokenMeta } from "@/lib/format";
-export type Locale = "en" | "fr" | "de" | "ar";
+export type Locale = "en" | "fr" | "de" | "es" | "ar" | "pt";
 
 /**
  * Financial values use Latin digits in every locale: a stroop is a stroop, and
@@ -9,31 +9,18 @@ export type Locale = "en" | "fr" | "de" | "ar";
  * come from Intl.
  */
 export const localeTag = (locale: Locale) =>
-  locale === "fr" ? "fr-FR" : locale === "de" ? "de-DE" : locale === "ar" ? "ar-EG-u-nu-latn" : "en-GB";
+  locale === "fr" ? "fr-FR" : locale === "de" ? "de-DE" : locale === "es" ? "es-419" : locale === "ar" ? "ar-EG-u-nu-latn" : locale === "pt" ? "pt-BR" : "en-GB";
 export const isRtlLocale = (locale: Locale) => locale === "ar";
 export const direction = (locale: Locale): "ltr" | "rtl" => isRtlLocale(locale) ? "rtl" : "ltr";
 
 const numberFormatters = new Map<string, Intl.NumberFormat>();
 
-/** Constructing an Intl formatter is costly, so each configuration is built once. */
-export function numberFormatterFor(locale: Locale, options: Intl.NumberFormatOptions = {}): Intl.NumberFormat {
-  const key = `${locale}:${JSON.stringify(options)}`;
+export function numberFormatterFor(locale: Locale, options?: Intl.NumberFormatOptions): Intl.NumberFormat {
+  const key = options ? `${locale}:${JSON.stringify(options)}` : locale;
   let formatter = numberFormatters.get(key);
   if (!formatter) {
     formatter = new Intl.NumberFormat(localeTag(locale), options);
     numberFormatters.set(key, formatter);
-  }
-  return formatter;
-}
-
-const dateTimeFormatters = new Map<string, Intl.DateTimeFormat>();
-
-function dateTimeFormatterFor(locale: Locale, options: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
-  const key = `${locale}:${JSON.stringify(options)}`;
-  let formatter = dateTimeFormatters.get(key);
-  if (!formatter) {
-    formatter = new Intl.DateTimeFormat(localeTag(locale), options);
-    dateTimeFormatters.set(key, formatter);
   }
   return formatter;
 }
@@ -70,11 +57,23 @@ export function formatUnit(
       minute: { one: "Minute", other: "Minuten" },
       second: { one: "Sekunde", other: "Sekunden" },
     },
+    es: {
+      day: { one: "día", other: "días" },
+      hour: { one: "hora", other: "horas" },
+      minute: { one: "minuto", other: "minutos" },
+      second: { one: "segundo", other: "segundos" },
+    },
     ar: {
       day: { one: "يوم", two: "يومين", other: "أيام" },
       hour: { one: "ساعة", two: "ساعتين", other: "ساعات" },
       minute: { one: "دقيقة", two: "دقيقتين", other: "دقائق" },
       second: { one: "ثانية", two: "ثانيتين", other: "ثوان" },
+    },
+    pt: {
+      day: { one: "dia", other: "dias" },
+      hour: { one: "hora", other: "horas" },
+      minute: { one: "minuto", other: "minutos" },
+      second: { one: "segundo", other: "segundos" },
     },
   };
   const forms = labels[locale][unit];
@@ -146,6 +145,18 @@ export function formatCurrencyValue(
   }).join("");
 }
 
+const dateTimeFormatters = new Map<string, Intl.DateTimeFormat>();
+
+function dateTimeFormatterFor(locale: Locale, options: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
+  const key = `${locale}:${JSON.stringify(options)}`;
+  let formatter = dateTimeFormatters.get(key);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat(localeTag(locale), options);
+    dateTimeFormatters.set(key, formatter);
+  }
+  return formatter;
+}
+
 export function formatDate(seconds: number, locale: Locale): string {
   if (!seconds) return "—";
   return dateTimeFormatterFor(locale, { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }).format(new Date(seconds * 1000));
@@ -180,7 +191,9 @@ export function formatWhen(seconds: number, locale: Locale, now = Date.now()): s
   if (minutes < 1) {
     if (locale === "fr") return delta >= 0 ? "échéance immédiate" : "à l’instant";
     if (locale === "de") return delta >= 0 ? "sofort fällig" : "gerade eben";
+    if (locale === "es") return delta >= 0 ? "vence ahora" : "justo ahora";
     if (locale === "ar") return delta >= 0 ? "الاستحقاق الآن" : "الآن";
+    if (locale === "pt") return delta >= 0 ? "vence agora" : "agora mesmo";
     return delta >= 0 ? "due now" : "just now";
   }
   const hours = Math.round(minutes / 60);
@@ -207,11 +220,23 @@ const PERIODS: Record<Locale, ReadonlyArray<readonly [number, string, string, st
     [3_600, "hour", "Stunde", "Stunden", "Stunde", true], [60, "minute", "Minute", "Minuten", "Minute", true],
     [1, "second", "Sekunde", "Sekunden", "Sekunde", true],
   ],
+  es: [
+    [31_536_000, "year", "año", "años", "año", false], [2_592_000, "month", "mes", "meses", "mes", false],
+    [604_800, "week", "semana", "semanas", "semana", true], [86_400, "day", "día", "días", "día", false],
+    [3_600, "hour", "hora", "horas", "hora", true], [60, "minute", "minuto", "minutos", "minuto", true],
+    [1, "second", "segundo", "segundos", "segundo", true],
+  ],
   ar: [
     [31_536_000, "year", "سنة", "سنوات", "سنتين", false], [2_592_000, "month", "شهر", "أشهر", "شهرين", false],
     [604_800, "week", "أسبوع", "أسابيع", "أسبوعين", true], [86_400, "day", "يوم", "أيام", "يومين", false],
     [3_600, "hour", "ساعة", "ساعات", "ساعتين", true], [60, "minute", "دقيقة", "دقائق", "دقيقتين", true],
     [1, "second", "ثانية", "ثوان", "ثانيتين", true],
+  ],
+  pt: [
+    [31_536_000, "year", "ano", "anos", "ano", false], [2_592_000, "month", "mês", "meses", "mês", false],
+    [604_800, "week", "semana", "semanas", "semana", true], [86_400, "day", "dia", "dias", "dia", false],
+    [3_600, "hour", "hora", "horas", "hora", true], [60, "minute", "minuto", "minutos", "minuto", true],
+    [1, "second", "segundo", "segundos", "segundo", true],
   ],
 };
 
@@ -227,10 +252,16 @@ export function formatPeriod(seconds: number, locale: Locale): string {
     if (locale === "de") {
       return count === 1 ? `pro ${singular}` : `alle ${formatNumber(count, locale)} ${plural}`;
     }
+    if (locale === "es") {
+      return count === 1 ? `por ${singular}` : `cada ${formatNumber(count, locale)} ${plural}`;
+    }
     if (locale === "ar") {
       if (count === 1) return `كل ${singular}`;
       if (count === 2) return `كل ${dual}`;
       return `كل ${formatNumber(count, locale)} ${plural}`;
+    }
+    if (locale === "pt") {
+      return count === 1 ? `por ${singular}` : `a cada ${formatNumber(count, locale)} ${plural}`;
     }
     return count === 1 && size !== 1
       ? `per ${en}`
@@ -240,7 +271,9 @@ export function formatPeriod(seconds: number, locale: Locale): string {
   }
   return locale === "fr" ? `toutes les ${formatNumber(seconds, locale)} secondes`
     : locale === "de" ? `alle ${formatNumber(seconds, locale)} Sekunden`
+    : locale === "es" ? `cada ${formatNumber(seconds, locale)} segundos`
     : locale === "ar" ? `كل ${formatNumber(seconds, locale)} ثانية`
+    : locale === "pt" ? `a cada ${formatNumber(seconds, locale)} segundos`
     : `every ${seconds}s`;
 }
 export function formatFeeBps(bps: number, locale: Locale): string {

@@ -7,7 +7,7 @@ export interface OnboardingItem {
   done: boolean;
 }
 
-export type OnboardingItemId =
+type OnboardingItemId =
   | "fund-wallet"
   | "publish-plan"
   | "share-link"
@@ -15,7 +15,7 @@ export type OnboardingItemId =
 
 export const ONBOARDING_DISMISSED_KEY = "payflow:onboarding-dismissed";
 
-export const ORDER: OnboardingItemId[] = [
+const ORDER: OnboardingItemId[] = [
   "fund-wallet",
   "publish-plan",
   "share-link",
@@ -35,7 +35,7 @@ export interface OnboardingInput {
 
 /** Minimum balance (in strops) to consider the wallet funded. */
 /** One XLM, in stroops: a lumen is 10^7 stroops, not 10^8. */
-export const FUNDED_THRESHOLD = 10_000_000n;
+const FUNDED_THRESHOLD = 10_000_000n;
 
 export function isFunded(balance: bigint | null): boolean {
   if (balance === null) return false;

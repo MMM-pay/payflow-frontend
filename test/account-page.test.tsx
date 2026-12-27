@@ -62,6 +62,12 @@ const chainMock = vi.hoisted(() => ({
   chainMandatesOf: vi.fn(),
 }));
 
+const navigation = vi.hoisted(() => ({
+  searchParams: new URLSearchParams(),
+}));
+
+vi.mock("next/navigation", () => ({ useSearchParams: () => navigation.searchParams }));
+
 vi.mock("@/lib/wallet", () => ({ useWallet: () => wallet }));
 
 vi.mock("@/lib/api", () => ({
@@ -109,7 +115,7 @@ vi.mock("@/lib/chain", async (importOriginal) => {
 });
 // Merchant names come from Horizon + stellar.toml; the page must render
 // without either, so the resolver is pinned to "no name published".
-vi.mock("@/lib/toml", () => ({ useOrgName: () => null }));
+vi.mock("@/lib/toml", () => ({ useOrgName: () => null, useOrgMeta: () => ({ name: null, url: null, urlText: null }) }));
 
 // Pinned so the page has a token contract to ask about. Without it the token
 // id is "" in tests and every amount falls back to native XLM.
@@ -184,6 +190,8 @@ function mandate(overrides: Partial<ApiMandate> = {}): ApiMandate {
 }
 
 beforeEach(async () => {
+  navigation.searchParams = new URLSearchParams();
+  window.history.replaceState(null, "", "/account/");
   wallet.address = SUBSCRIBER;
   wallet.connecting = false;
   wallet.error = null;
@@ -405,6 +413,93 @@ describe("AccountPage", () => {
         }) as HTMLButtonElement
       ).disabled,
     ).toBe(true);
+  });
+
+  it("does not announce vault balance on initial page load (issue #533)", async () => {
+    payflowMock.vaultBalance.mockResolvedValue(50_000_000n);
+    apiMock.mandatesOf.mockResolvedValue({ mandates: [] });
+
+    render(<AccountPage />);
+
+    // Wait for the balance to arrive.
+    // The balance renders in more than one place when the account has no
+    // mandates, so assert that it arrived rather than that it is unique.
+    await screen.findAllByLabelText("5 XLM");
+
+    // The aria-live region must be empty after the first value arrives: the
+    // initial load is intentionally silent so it does not interrupt users who
+    // land on the page.
+    const liveRegion = document.querySelector("[role=status][aria-live=polite]");
+    expect(liveRegion).toBeTruthy();
+    expect(liveRegion!.textContent).toBe("");
+  });
+
+  it("announces vault balance changes to screen readers after the initial load (issue #533)", async () => {
+    // First load resolves the balance.
+    let resolveBalance!: (v: bigint) => void;
+    payflowMock.vaultBalance.mockReturnValueOnce(
+      new Promise<bigint>((r) => { resolveBalance = r; }),
+    );
+    payflowMock.vaultBalance.mockResolvedValue(30_000_000n);
+    apiMock.mandatesOf.mockResolvedValue({ mandates: [] });
+
+    render(<AccountPage />);
+    act(() => { resolveBalance(50_000_000n); });
+
+    // Initial load is silent.
+    // The balance renders in more than one place when the account has no
+    // mandates, so assert that it arrived rather than that it is unique.
+    await screen.findAllByLabelText("5 XLM");
+    const liveRegion = document.querySelector("[role=status][aria-live=polite]");
+    expect(liveRegion!.textContent).toBe("");
+
+    // A deposit reloads the balance, which is the change the region announces.
+    // The button only acts on a valid amount, and the reload only runs once
+    // the deposit resolves, so both have to be set up for the second load.
+    payflowMock.vaultBalance.mockResolvedValue(30_000_000n);
+    payflowMock.deposit.mockResolvedValue("deposit-tx-hash-abc");
+    fireEvent.change(screen.getByLabelText("Amount (XLM)"), {
+      target: { value: "2" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Deposit" }));
+    // After the reload the live region should contain the updated balance text.
+    await waitFor(() => {
+      expect(liveRegion!.textContent).toMatch(/Vault balance updated to/i);
+    }, { timeout: 3000 });
+  });
+
+  it("vault balance reflects deposit after on-chain confirmation (#539)", async () => {
+    // Before deposit: balance is 5 XLM (50_000_000 stroops).
+    payflowMock.vaultBalance
+      .mockResolvedValueOnce(50_000_000n)
+      // After deposit of 2 XLM the contract returns the new balance 70_000_000.
+      .mockResolvedValue(70_000_000n);
+    apiMock.mandatesOf.mockResolvedValue({ mandates: [mandate()] });
+    // deposit() resolves with a tx hash, triggering run() → load() → vaultBalance.
+    payflowMock.deposit.mockResolvedValue("deposit-tx-hash-abc");
+
+    render(<AccountPage />);
+
+    // Initial balance renders.
+    expect(await screen.findByLabelText("5 XLM")).toBeTruthy();
+
+    // Enter a valid deposit amount and click Deposit.
+    const input = screen.getByLabelText("Amount (XLM)");
+    fireEvent.change(input, { target: { value: "2" } });
+    const depositBtn = screen.getByRole("button", { name: "Deposit" });
+    fireEvent.click(depositBtn);
+
+    // After the transaction confirms (deposit mock resolves), load() re-fetches
+    // and vaultBalance returns the incremented balance.
+    expect(await screen.findByLabelText("7 XLM")).toBeTruthy();
+    expect(payflowMock.deposit).toHaveBeenCalledWith(
+      SUBSCRIBER,
+      expect.any(Function),
+      expect.any(String),
+      20_000_000n, // 2 XLM in stroops
+    );
+    // vaultBalance must be called at least twice: initial load + after deposit.
+    expect(payflowMock.vaultBalance.mock.calls.length).toBeGreaterThanOrEqual(2);
   });
 
   it("labels and scales amounts with the token's own metadata", async () => {
@@ -641,6 +736,40 @@ describe("AccountPage pause until", () => {
           expect.any(Function),
           expect.any(String),
           5_000_000n,
+        ),
+      );
+    });
+
+    it("extends coverage by a chosen number of periods (#291)", async () => {
+      payflowMock.vaultBalance.mockResolvedValue(5_000_000n);
+      payflowMock.deposit.mockResolvedValue("c0ffee");
+      apiMock.mandatesOf.mockResolvedValue({
+        mandates: [
+          mandate({
+            next_charge: 1_700_000_000,
+            period: 2_592_000,
+            amount: "10000000",
+          }),
+        ],
+      });
+
+      render(<AccountPage />);
+      fireEvent.click(await screen.findByRole("button", { name: "Extend coverage" }));
+
+      const panel = document.getElementById("topup-panel-7")!;
+      expect(within(panel).getByText("Extend coverage by whole periods")).toBeTruthy();
+      expect((within(panel).getByLabelText("Periods") as HTMLInputElement).value).toBe("3");
+
+      fireEvent.change(within(panel).getByLabelText("Periods"), { target: { value: "2" } });
+      expect((within(panel).getByLabelText("Amount (XLM)") as HTMLInputElement).value).toBe("2");
+      fireEvent.click(within(panel).getByRole("button", { name: "Deposit" }));
+
+      await waitFor(() =>
+        expect(payflowMock.deposit).toHaveBeenCalledWith(
+          SUBSCRIBER,
+          expect.any(Function),
+          expect.any(String),
+          20_000_000n,
         ),
       );
     });
@@ -1227,5 +1356,107 @@ describe("AccountPage vault split, grouped subscriptions and receipts (#298, #29
 
     expect(await screen.findByText("No charges yet")).toBeTruthy();
     expect(screen.queryByText("indexer 503: unavailable")).toBeNull();
+  });
+});
+
+describe("AccountPage subscriptions by merchant (#198)", () => {
+  it("groups subscriptions under merchant headings with totals in contract-only mode", async () => {
+    payflowMock.vaultBalance.mockResolvedValue(0n);
+    apiMock.mandatesOf.mockResolvedValue(null);
+    chainMock.chainMandatesOf.mockResolvedValue([
+      mandate({ id: 1, status: "Active", merchant: MERCHANT, amount: "10000000" }),
+      mandate({ id: 2, status: "Active", merchant: MERCHANT, amount: "20000000" }),
+      mandate({ id: 3, status: "Active", merchant: OTHER, amount: "50000000" }),
+      mandate({ id: 4, status: "Active", merchant: OTHER, amount: "50000000" }),
+    ]);
+
+    render(<AccountPage />);
+    await screen.findByText("Mandate #1");
+
+    const active = screen
+      .getByRole("heading", { level: 3, name: /Active/ })
+      .closest("section")!;
+    const headings = within(active).getAllByRole("heading", { level: 4 });
+    expect(headings).toHaveLength(2);
+    expect(headings[0]!.textContent).toContain("2");
+    expect(headings[1]!.textContent).toContain("2");
+    // Per-merchant totals: 1 + 2 XLM for the first merchant, 5 + 5 XLM for the second.
+    expect(within(active).getByLabelText("3 XLM")).toBeTruthy();
+    expect(within(active).getByLabelText("10 XLM")).toBeTruthy();
+  });
+});
+
+describe("AccountPage subscription filters and sorting (#199)", () => {
+  function threeMandates() {
+    return [
+      mandate({ id: 1, status: "Active", amount: "30000000", next_charge: 300, merchant: MERCHANT }),
+      mandate({ id: 2, status: "Active", amount: "10000000", next_charge: 100, merchant: MERCHANT }),
+      mandate({ id: 3, status: "Paused", amount: "20000000", next_charge: 0, merchant: MERCHANT }),
+    ];
+  }
+
+  it("sorts by next charge and amount and filters by status, keeping choices in the URL", async () => {
+    payflowMock.vaultBalance.mockResolvedValue(0n);
+    apiMock.mandatesOf.mockResolvedValue({ mandates: threeMandates() });
+    window.history.replaceState(null, "", `/account/?address=${SUBSCRIBER}`);
+
+    render(<AccountPage />);
+    await screen.findByText("Mandate #1");
+
+    const active = () =>
+      screen
+        .getByRole("heading", { level: 3, name: /Active/ })
+        .closest("section")!;
+    const activeOrder = () =>
+      within(active()).getAllByText(/^Mandate #/).map((node) => node.textContent);
+    // Soonest next charge first: #2 (100) before #1 (300).
+    expect(activeOrder()).toEqual(["Mandate #2", "Mandate #1"]);
+
+    const replaceSpy = vi.spyOn(window.history, "replaceState");
+    fireEvent.change(screen.getByLabelText("Sort by"), { target: { value: "amount" } });
+    // Largest amount first: #1 (3 XLM) before #2 (1 XLM).
+    expect(activeOrder()).toEqual(["Mandate #1", "Mandate #2"]);
+    const sortedUrl = new URL(replaceSpy.mock.calls.at(-1)![2] as string);
+    expect(sortedUrl.searchParams.get("sort")).toBe("amount");
+    expect(sortedUrl.searchParams.get("address")).toBe(SUBSCRIBER);
+
+    fireEvent.change(screen.getByLabelText("Status"), { target: { value: "paused" } });
+    expect(screen.getByText("Mandate #3")).toBeTruthy();
+    expect(screen.queryByText("Mandate #1")).toBeNull();
+    expect(screen.queryByText("Mandate #2")).toBeNull();
+    const filteredUrl = new URL(replaceSpy.mock.calls.at(-1)![2] as string);
+    expect(filteredUrl.searchParams.get("status")).toBe("paused");
+    expect(filteredUrl.searchParams.get("sort")).toBe("amount");
+    expect(filteredUrl.searchParams.get("address")).toBe(SUBSCRIBER);
+  });
+
+  it("applies status and sort from the URL on load with keyboard-accessible controls", async () => {
+    navigation.searchParams = new URLSearchParams("status=paused&sort=amount");
+    payflowMock.vaultBalance.mockResolvedValue(0n);
+    apiMock.mandatesOf.mockResolvedValue({ mandates: threeMandates() });
+
+    render(<AccountPage />);
+    await screen.findByText("Mandate #3");
+
+    const status = screen.getByLabelText("Status") as HTMLSelectElement;
+    const sort = screen.getByLabelText("Sort by") as HTMLSelectElement;
+    expect(status.tagName).toBe("SELECT");
+    expect(sort.tagName).toBe("SELECT");
+    expect(status.value).toBe("paused");
+    expect(sort.value).toBe("amount");
+    expect(screen.queryByText("Mandate #1")).toBeNull();
+    expect(screen.queryByText("Mandate #2")).toBeNull();
+  });
+
+  it("shows an empty filtered state with a way back to all statuses", async () => {
+    navigation.searchParams = new URLSearchParams("status=ended");
+    payflowMock.vaultBalance.mockResolvedValue(0n);
+    apiMock.mandatesOf.mockResolvedValue({ mandates: threeMandates() });
+
+    render(<AccountPage />);
+    expect(await screen.findByText("No subscriptions match these filters")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Show all statuses" }));
+    expect(await screen.findByText("Mandate #1")).toBeTruthy();
   });
 });

@@ -28,6 +28,75 @@ export interface VaultCommitment {
   activeCount: number;
 }
 
+export interface VaultBalancePoint {
+  timestamp: number;
+  date: string;
+  balance: bigint;
+  type: "deposit" | "charge" | "initial";
+  label: string;
+}
+
+export function buildVaultBalanceHistory(
+  initialBalance: bigint,
+  events: readonly { timestamp?: number | null; type?: string; amount?: string | null; token?: string | null }[] | null,
+  vaultToken?: string,
+  now: number = Date.now(),
+): VaultBalancePoint[] {
+  const THIRTY_DAYS = 30 * 24 * 60 * 60 * 1000;
+  const cutoff = now - THIRTY_DAYS;
+  const points: VaultBalancePoint[] = [];
+
+  let runningBalance = initialBalance;
+
+  if (events) {
+    const sorted = [...events].sort((a, b) => (a.timestamp ?? 0) - (b.timestamp ?? 0));
+    for (const ev of sorted) {
+      if (vaultToken && ev.token && ev.token !== vaultToken) continue;
+      const ts = (ev.timestamp ?? 0) * 1000;
+      if (ts <= 0) continue;
+
+      const amt = BigInt(ev.amount ?? "0");
+      let changeType: "deposit" | "charge" | "initial" = "initial";
+      let label = "";
+
+      if (ev.type === "deposited" || ev.type === "deposit") {
+        runningBalance += amt;
+        changeType = "deposit";
+        label = `Deposit: +${amt.toString()}`;
+      } else if (ev.type === "charged" || ev.type === "charge") {
+        runningBalance -= amt;
+        if (runningBalance < 0n) runningBalance = 0n;
+        changeType = "charge";
+        label = `Charge: -${amt.toString()}`;
+      } else {
+        continue;
+      }
+
+      if (ts >= cutoff) {
+        points.push({
+          timestamp: ts,
+          date: new Date(ts).toISOString().slice(0, 10),
+          balance: runningBalance,
+          type: changeType,
+          label,
+        });
+      }
+    }
+  }
+
+  if (points.length === 0) {
+    points.push({
+      timestamp: now - THIRTY_DAYS,
+      date: new Date(now - THIRTY_DAYS).toISOString().slice(0, 10),
+      balance: initialBalance,
+      type: "initial",
+      label: "Initial balance",
+    });
+  }
+
+  return points;
+}
+
 export function vaultCommitment(
   balance: bigint | null,
   mandates: readonly ApiMandate[] | null,

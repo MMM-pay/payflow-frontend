@@ -1,8 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  TOML_LINK_TEXT_MAX_LENGTH,
+  TOML_NAME_MAX_LENGTH,
+  clampTomlText,
   clearTomlCache,
+  loadOrgMeta,
   loadOrgName,
   orgNameFromToml,
+  orgUrlFromToml,
+  safeTomlUrl,
 } from "@/lib/toml";
 
 /**
@@ -52,6 +58,73 @@ describe("orgNameFromToml", () => {
     expect(orgNameFromToml('ORG_NAME = ""')).toBeNull();
     expect(orgNameFromToml("[DOCUMENTATION]\n")).toBeNull();
     expect(orgNameFromToml("")).toBeNull();
+  });
+});
+
+describe("stellar.toml links (issue #191)", () => {
+  it("accepts only absolute https URLs", () => {
+    expect(safeTomlUrl("https://acme.example.com/pay")).toBe(
+      "https://acme.example.com/pay",
+    );
+    expect(safeTomlUrl("  https://acme.example.com  ")).toBe(
+      "https://acme.example.com/",
+    );
+    expect(safeTomlUrl("http://acme.example.com")).toBeNull();
+    expect(safeTomlUrl("https://user:pass@acme.example.com")).toBeNull();
+    expect(safeTomlUrl("not a url")).toBeNull();
+    expect(safeTomlUrl("https://acme.example.com/" + "a".repeat(3000))).toBeNull();
+  });
+
+  it("rejects javascript: and data: URLs", () => {
+    expect(safeTomlUrl("javascript:alert(1)")).toBeNull();
+    expect(safeTomlUrl("JavaScript:alert(1)")).toBeNull();
+    expect(safeTomlUrl("data:text/html,<script>alert(1)</script>")).toBeNull();
+    expect(safeTomlUrl("data:text/html;base64,PHNjcmlwdD4=")).toBeNull();
+  });
+
+  it("reads ORG_URL only from the top level or [GENERAL]", () => {
+    expect(orgUrlFromToml('ORG_URL = "https://acme.example.com"')).toBe(
+      "https://acme.example.com",
+    );
+    expect(
+      orgUrlFromToml('[GENERAL]\nORG_URL = "https://acme.example.com"'),
+    ).toBe("https://acme.example.com");
+    expect(
+      orgUrlFromToml('[DOCUMENTATION]\nORG_URL = "https://wrong.example.com"'),
+    ).toBeNull();
+  });
+
+  it("caps attacker-controlled names and URLs", () => {
+    const longName = "A".repeat(TOML_NAME_MAX_LENGTH + 50);
+    expect(orgNameFromToml(`ORG_NAME = "${longName}"`)).toHaveLength(
+      TOML_NAME_MAX_LENGTH,
+    );
+    expect(clampTomlText("https://acme.example.com/" + "a".repeat(200), TOML_LINK_TEXT_MAX_LENGTH)).toHaveLength(
+      TOML_LINK_TEXT_MAX_LENGTH,
+    );
+  });
+
+  it("loads a safe https URL and keeps an unsafe URL as display text only", async () => {
+    const safe = await loadOrgMeta(ALICE, {
+      homeDomain: async () => "acme.example.com",
+      toml: async () => 'ORG_URL = "https://acme.example.com"',
+    });
+    expect(safe.url).toBe("https://acme.example.com/");
+    expect(safe.urlText).toBe("https://acme.example.com");
+
+    const unsafe = await loadOrgMeta(BOB, {
+      homeDomain: async () => "evil.example.com",
+      toml: async () => 'ORG_URL = "javascript:alert(1)"',
+    });
+    expect(unsafe.url).toBeNull();
+    expect(unsafe.urlText).toBe("javascript:alert(1)");
+
+    const data = await loadOrgMeta(CAROL, {
+      homeDomain: async () => "evil.example.com",
+      toml: async () => 'ORG_URL = "data:text/html,<b>x</b>"',
+    });
+    expect(data.url).toBeNull();
+    expect(data.urlText).toBe("data:text/html,<b>x</b>");
   });
 });
 

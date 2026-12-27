@@ -19,7 +19,7 @@ afterEach(() => {
 });
 
 describe("CopyButton", () => {
-  it("copies the full value and announces success", async () => {
+  it("copies the full value, announces success, and updates aria-label to 'Copied!'", async () => {
     clipboardDescriptor = Object.getOwnPropertyDescriptor(navigator, "clipboard");
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, "clipboard", {
@@ -33,13 +33,15 @@ describe("CopyButton", () => {
       </I18nProvider>,
     );
 
-    fireEvent.click(screen.getByRole("button", { name: "Copy example address" }));
+    const button = screen.getByRole("button", { name: "Copy example address" });
+    fireEvent.click(button);
 
     await waitFor(() => {
       expect(writeText).toHaveBeenCalledWith(VALUE);
       expect(screen.getByRole("status").textContent).toBe(
         "example address copied to clipboard",
       );
+      expect(screen.getByRole("button", { name: "Copied!" })).toBeTruthy();
     });
   });
 });

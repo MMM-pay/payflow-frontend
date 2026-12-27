@@ -27,7 +27,7 @@ import { mandateStatus } from "./mandate-status";
 export const REMINDER_LEAD_MS = 24 * 60 * 60 * 1000;
 
 /** Storage is namespaced by address: `payflow.reminders.<address>`. */
-export const REMINDER_STORAGE_PREFIX = "payflow.reminders.";
+const REMINDER_STORAGE_PREFIX = "payflow.reminders.";
 
 /** Mandate ids the subscriber opted in for. */
 export type ReminderPrefs = Record<string, true>;
@@ -118,7 +118,7 @@ export function removeReminder(prefs: ReminderPrefs, mandateId: number | string)
 }
 
 /** Whether a mandate will never charge again. */
-export function mandateHasEnded(mandate: Pick<ApiMandate, "status">): boolean {
+function mandateHasEnded(mandate: Pick<ApiMandate, "status">): boolean {
   const status = mandateStatus(mandate.status);
   return status === "Cancelled" || status === "Completed";
 }

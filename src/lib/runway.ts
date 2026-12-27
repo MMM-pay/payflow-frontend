@@ -172,3 +172,38 @@ export function formatRunway(runway: VaultRunway, formatDateFn: (epoch: number) 
     detail: `Runs out on ${formatDateFn(runway.runsOutDate)} when the next charge falls due.`,
   };
 }
+
+interface NextDueCharge {
+  due: number;
+  amount: bigint;
+  mandateId: number;
+}
+
+/**
+ * The soonest scheduled charge across the active mandates that draw on
+ * `vaultToken`, with its amount after any remaining discount, or null when no
+ * active mandate has a schedulable charge left. Capped mandates that have used
+ * all their charges are skipped.
+ */
+export function nextDueCharge(
+  mandates: ApiMandate[] | null,
+  vaultToken?: string,
+): NextDueCharge | null {
+  if (mandates === null) return null;
+  let best: NextDueCharge | null = null;
+  for (const m of mandates) {
+    if (normalizeStatus(m.status) !== "Active") continue;
+    if (vaultToken && m.token && m.token !== vaultToken) continue;
+    if (m.max_charges > 0 && m.max_charges - m.charges_made <= 0) continue;
+    const due = Number(m.next_charge);
+    if (!Number.isFinite(due) || due <= 0) continue;
+    const discountRem = remainingDiscountCharges(m);
+    const raw = BigInt(m.amount);
+    const amount =
+      discountRem !== null && discountRem > 0 ? discountedAmount(raw, discountBps(m)) : raw;
+    if (best === null || due < best.due || (due === best.due && m.id < best.mandateId)) {
+      best = { due, amount, mandateId: m.id };
+    }
+  }
+  return best;
+}

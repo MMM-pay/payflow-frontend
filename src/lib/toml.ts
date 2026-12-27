@@ -23,24 +23,65 @@ import { useReducedData } from "./useReducedData";
 /** How long one stellar.toml fetch may take before it is given up on. */
 const TOML_TIMEOUT_MS = 5_000;
 
+/** Longest merchant name shown from a stellar.toml (issue #191). */
+export const TOML_NAME_MAX_LENGTH = 80;
+/** Longest URL accepted from a stellar.toml; longer values are ignored. */
+const TOML_URL_MAX_LENGTH = 2048;
+/** Longest URL text shown beside an address before it is shortened. */
+export const TOML_LINK_TEXT_MAX_LENGTH = 60;
+
+export interface OrgMeta {
+  /** Published ORG_NAME, or null. */
+  name: string | null;
+  /** Safe https URL from ORG_URL, or null for missing or unsafe values. */
+  url: string | null;
+  /** Capped ORG_URL text for plain-text display when the URL is not safe. */
+  urlText: string | null;
+}
+
+const EMPTY_META: OrgMeta = { name: null, url: null, urlText: null };
+
 /**
- * Address -> published name. `null` is a cached miss: the account has no
+ * Address -> published metadata. A cached null name means the account has no
  * readable name and must not be re-fetched on every render.
  */
-const cache = new Map<string, string | null>();
+const cache = new Map<string, OrgMeta>();
 
 /** Exported for tests. */
 export function clearTomlCache(): void {
   cache.clear();
 }
 
+/** Shorten attacker-controlled toml text so one value cannot fill the page. */
+export function clampTomlText(value: string, maxLength: number): string {
+  const trimmed = value.trim();
+  if (trimmed.length <= maxLength) return trimmed;
+  return `${trimmed.slice(0, Math.max(0, maxLength - 1))}…`;
+}
+
 /**
- * The `ORG_NAME` from a stellar.toml, or `null`. Minimal top-level TOML
- * reader: keys inside `[GENERAL]` (the default section) and at file level are
- * considered; everything else belongs to another document's identity. A real
- * TOML library would weigh more than this one field is worth.
+ * A URL from a stellar.toml is attacker-controlled. Only an absolute `https:`
+ * URL with a host is safe to render as a link; `javascript:`, `data:`, plain
+ * `http:` and malformed values return null so the caller shows plain text.
  */
-export function orgNameFromToml(toml: string): string | null {
+export function safeTomlUrl(value: string): string | null {
+  const trimmed = value.trim();
+  if (!trimmed || trimmed.length > TOML_URL_MAX_LENGTH) return null;
+  if (/[\u0000-\u001f\u007f\s]/.test(trimmed)) return null;
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return null;
+  }
+  if (parsed.protocol !== "https:" || !parsed.hostname) return null;
+  if (parsed.username || parsed.password) return null;
+  return parsed.toString();
+}
+
+/** Read one top-level or [GENERAL] string value from a minimal stellar.toml. */
+function fieldFromToml(toml: string, wantedKey: string): string | null {
+  const key = wantedKey.toUpperCase();
   let section = "";
   for (const rawLine of toml.split(/\r?\n/)) {
     const line = rawLine.trim();
@@ -52,19 +93,38 @@ export function orgNameFromToml(toml: string): string | null {
     }
     if (section !== "" && section !== "GENERAL") continue;
     const kv = /^([A-Za-z0-9_-]+)\s*=\s*"((?:[^"\\]|\\.)*)"/.exec(line);
-    if (kv?.[1] && kv[1].toUpperCase() === "ORG_NAME") {
-      const name = (kv[2] ?? "").trim();
-      return name || null;
+    if (kv?.[1] && kv[1].toUpperCase() === key) {
+      const value = (kv[2] ?? "").trim();
+      return value || null;
     }
   }
   return null;
 }
 
 /**
+ * The `ORG_NAME` from a stellar.toml, or `null`. Minimal top-level TOML
+ * reader: keys inside `[GENERAL]` (the default section) and at file level are
+ * considered; everything else belongs to another document's identity. A real
+ * TOML library would weigh more than this one field is worth.
+ */
+export function orgNameFromToml(toml: string): string | null {
+  const name = fieldFromToml(toml, "ORG_NAME");
+  return name ? clampTomlText(name, TOML_NAME_MAX_LENGTH) : null;
+}
+
+/**
+ * The raw `ORG_URL` value from a stellar.toml, or `null`. Pass it to
+ * `safeTomlUrl` before rendering an anchor; cap it before showing it as text.
+ */
+export function orgUrlFromToml(toml: string): string | null {
+  return fieldFromToml(toml, "ORG_URL");
+}
+
+/**
  * The account's `home_domain` as published on Horizon. Throws on a missing
  * account or unreachable Horizon; callers decide what that means.
  */
-export async function fetchHomeDomain(address: string): Promise<string> {
+async function fetchHomeDomain(address: string): Promise<string> {
   if (!config.horizonUrl) {
     throw new Error("Horizon URL is not configured.");
   }
@@ -108,22 +168,22 @@ export interface OrgNameDeps {
 }
 
 /**
- * The merchant's self-declared `ORG_NAME`, or `null` when it cannot be
- * known. Makes no request at all when the account publishes no home domain,
- * and caches both hits and misses per address.
+ * The merchant's self-declared name and website, read from its stellar.toml.
+ * Makes no request at all when the account publishes no home domain, and
+ * caches both hits and misses per address.
  */
-export async function loadOrgName(
+export async function loadOrgMeta(
   address: string,
   deps: OrgNameDeps = {},
-): Promise<string | null> {
-  if (!address) return null;
+): Promise<OrgMeta> {
+  if (!address) return EMPTY_META;
   const cached = cache.get(address);
   if (cached !== undefined) return cached;
 
   const readHomeDomain = deps.homeDomain ?? fetchHomeDomain;
   const readToml = deps.toml ?? fetchToml;
 
-  let name: string | null = null;
+  let meta: OrgMeta = EMPTY_META;
   try {
     // A home domain is a bare host; tolerate a stray scheme or path.
     const domain = (await readHomeDomain(address))
@@ -133,42 +193,68 @@ export async function loadOrgName(
       .toLowerCase();
     if (domain) {
       const toml = await readToml(`https://${domain}/.well-known/stellar.toml`);
-      name = toml ? orgNameFromToml(toml) : null;
+      if (toml) {
+        const rawUrl = orgUrlFromToml(toml);
+        meta = {
+          name: orgNameFromToml(toml),
+          url: rawUrl ? safeTomlUrl(rawUrl) : null,
+          urlText: rawUrl ? clampTomlText(rawUrl, TOML_LINK_TEXT_MAX_LENGTH) : null,
+        };
+      }
     }
   } catch {
     // Horizon down, account missing, domain dead: a name is a nicety, and
     // the address itself is always shown beside it.
-    name = null;
+    meta = EMPTY_META;
   }
 
-  cache.set(address, name);
-  return name;
+  cache.set(address, meta);
+  return meta;
 }
 
 /**
- * `loadOrgName` for components. Returns the cached name immediately when the
- * address has been resolved before, then upgrades to `null` or the name.
+ * The merchant's self-declared `ORG_NAME`, or `null` when it cannot be
+ * known. Wrapper around `loadOrgMeta` kept for callers that only need a name.
+ */
+export async function loadOrgName(
+  address: string,
+  deps: OrgNameDeps = {},
+): Promise<string | null> {
+  return (await loadOrgMeta(address, deps)).name;
+}
+
+/**
+ * `loadOrgMeta` for components. Returns cached metadata immediately when the
+ * address has been resolved before, then upgrades to the toml values.
  * Skips automatic network lookups when the user signals reduced-data.
  */
-export function useOrgName(address: string | null | undefined): string | null {
+export function useOrgMeta(address: string | null | undefined): OrgMeta {
   const reducedData = useReducedData();
-  const [name, setName] = useState<string | null>(
-    () => (address && cache.get(address)) || null,
+  const [meta, setMeta] = useState<OrgMeta>(
+    () => (address && cache.get(address)) || EMPTY_META,
   );
 
   useEffect(() => {
     if (!address || reducedData) {
-      if (!address) setName(null);
+      if (!address) setMeta(EMPTY_META);
       return;
     }
     let live = true;
-    void loadOrgName(address).then((resolved) => {
-      if (live) setName(resolved);
+    void loadOrgMeta(address).then((resolved) => {
+      if (live) setMeta(resolved);
     });
     return () => {
       live = false;
     };
   }, [address, reducedData]);
 
-  return name;
+  return meta;
+}
+
+/**
+ * `useOrgMeta` narrowed to the merchant name. Kept as the original hook for
+ * callers that only show a name.
+ */
+export function useOrgName(address: string | null | undefined): string | null {
+  return useOrgMeta(address).name;
 }

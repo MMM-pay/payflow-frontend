@@ -36,6 +36,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
       </head>
       <body>
+        {/* Web Vitals are reported by WalletLayoutInner in development or when
+            NEXT_PUBLIC_TELEMETRY_URL is set; default exports load no reporter. */}
         <AppErrorBoundary>
           <I18nProvider>
             <ToastProvider>

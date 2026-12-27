@@ -249,3 +249,17 @@ body {
     color: #000000 !important;
   }
 }
+
+/* Printable pages (the monthly statement) fit on one or two A4/Letter pages. */
+@media print {
+  @page {
+    margin: 15mm;
+  }
+  body {
+    background: #fff;
+    color: #000;
+  }
+  a {
+    text-decoration: none;
+  }
+}

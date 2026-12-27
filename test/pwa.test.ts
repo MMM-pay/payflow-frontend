@@ -59,4 +59,27 @@ describe("PWA Installability & Configuration", () => {
     expect(swCode).toContain("notificationclick");
     expect(swCode).toContain("account/");
   });
+
+  it("caches the plan catalogue for offline browsing with stale-while-revalidate (issue #536)", () => {
+    const swCode = fs.readFileSync(path.join(process.cwd(), "public", "sw.js"), "utf8");
+
+    // A dedicated plan cache is kept separate from the app-shell cache.
+    expect(swCode).toContain("PLAN_CACHE_NAME");
+    expect(swCode).toContain("payflow-plan-catalogue");
+
+    // The plan-catalogue paths are classified separately.
+    expect(swCode).toContain("isPlanCataloguePath");
+    expect(swCode).toContain("/subscribe");
+    expect(swCode).toContain("/plans");
+
+    // Plan shell URLs are pre-cached at install time.
+    expect(swCode).toContain("precachePlanShell");
+    expect(swCode).toContain("PLAN_SHELL_URLS");
+
+    // Stale-while-revalidate: serve cached, refresh in background.
+    expect(swCode).toContain("Serve cached immediately");
+
+    // The plan-cache cache key survives activate (not pruned with old shell caches).
+    expect(swCode).toContain("key !== PLAN_CACHE_NAME");
+  });
 });

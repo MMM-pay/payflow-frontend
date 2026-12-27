@@ -9,7 +9,7 @@ import { api, type ApiHealth } from "./api";
  * - `error`: Backend /health check failed or threw.
  * - `skipped`: Build runs in contract-only mode (no API configured).
  */
-export type SyncState = "synced" | "catching_up" | "loading" | "error" | "skipped";
+type SyncState = "synced" | "catching_up" | "loading" | "error" | "skipped";
 
 export interface SyncLagEvaluation {
   state: SyncState;
