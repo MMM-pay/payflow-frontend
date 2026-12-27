@@ -975,6 +975,7 @@
   "{0}% retained after {1} months": "{0}% retained after {1} months",
   "{0}, net of protocol fee": "{0}, net of protocol fee",
   "{name} (plan #{id})": "{name} (plan #{id})",
+  "{name} (your mandate #{id})": "{name} (your mandate #{id})",
   "· Plan #": "· Plan #",
   "· protocol fee": "· protocol fee",
   "· to": "· to",
