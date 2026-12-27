@@ -1,6 +1,14 @@
-import React, { useEffect, useState } from 'react';
-import { storedTheme, saveTheme, resolveTheme, applyTheme, type ThemePreference } from '@/lib/theme';
+"use client";
 
+import { useI18n } from "@/i18n/provider";
+
+import { useEffect, useState } from "react";
+import {
+  applyTheme,
+  saveTheme,
+  storedTheme,
+  type ThemePreference,
+} from "@/lib/theme";
 
 const NEXT: Record<ThemePreference, ThemePreference> = {
   system: "light",
@@ -13,6 +21,7 @@ const LABEL: Record<ThemePreference, string> = {
   light: "Light",
   dark: "Dark",
 };
+
 function SunIcon() {
   return (
     <svg
@@ -64,27 +73,48 @@ function SystemIcon() {
     </svg>
   );
 }
+
+/**
+ * Cycles System → Light → Dark.
+ *
+ * A single compact button keeps the header usable at 375px. The accessible
+ * name states the current choice and what activating it will do, so the
+ * control is understandable without seeing the icon.
+ */
 export function ThemeToggle() {
-  const [preference, setPreference] = useState<ThemePreference>(() => storedTheme(typeof window !== 'undefined' ? localStorage : null));
+  const { t: tr } = useI18n();
+  // The static export is prerendered without localStorage. Start on the same
+  // value the server rendered, then adopt the saved choice after mount; the
+  // inline script has already painted the right colours by then.
+  const [theme, setTheme] = useState<ThemePreference>("system");
 
   useEffect(() => {
-    const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
-    const resolved = resolveTheme(preference, prefersDark);
-    applyTheme(preference);
-    saveTheme(typeof window !== 'undefined' ? localStorage : null, preference);
-  }, [preference]);
+    try { setTheme(storedTheme(window.localStorage)); } catch { /* Storage is optional. */ }
+  }, []);
 
-  const nextPref = NEXT[preference];
+  function choose(next: ThemePreference) {
+    setTheme(next);
+    applyTheme(next);
+    try { saveTheme(window.localStorage, next); } catch { /* In-memory theme still works. */ }
+  }
+
+  const next = NEXT[theme];
 
   return (
     <button
-      onClick={() => setPreference(nextPref)}
-      aria-label={`Theme: ${LABEL[preference]}`}
-      className="p-2 rounded-lg text-fg hover:bg-fg/10 transition-colors flex items-center gap-1.5 text-xs font-medium"
-      title={`Theme: ${LABEL[preference]}`}
+      type="button"
+      onClick={() => choose(next)}
+      className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-edge text-muted transition hover:border-muted hover:bg-fg/5 hover:text-fg focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+      aria-label={tr("Colour theme: {0}. Switch to {1}.", { "0": tr(LABEL[theme]), "1": tr(LABEL[next]) })}
+      title={tr("Colour theme: {0} — switch to {1}", { "0": tr(LABEL[theme]), "1": tr(LABEL[next]) })}
     >
-      {preference === 'light' ? <SunIcon /> : preference === 'dark' ? <MoonIcon /> : <SystemIcon />}
-      <span className="hidden sm:inline">{LABEL[preference]}</span>
+      {theme === "light" ? (
+        <SunIcon />
+      ) : theme === "dark" ? (
+        <MoonIcon />
+      ) : (
+        <SystemIcon />
+      )}
     </button>
   );
 }
