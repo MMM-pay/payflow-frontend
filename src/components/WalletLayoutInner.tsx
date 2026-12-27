@@ -159,12 +159,19 @@ export function WalletLayoutInner({ children }: { children: React.ReactNode }) {
 
   // "/" focuses the search field from anywhere on the page, unless the user
   // is already typing into an input, textarea, or contenteditable element.
+  // Cmd/Ctrl+K does the same and is deliberately not suppressed while typing,
+  // because that is the shortcut readers expect to reach search from anywhere.
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
-      if (event.key !== "/" || event.metaKey || event.ctrlKey || event.altKey) return;
-      const target = event.target as HTMLElement | null;
-      const tag = target?.tagName;
-      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || target?.isContentEditable) {
+      const palette = (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k";
+      if (!palette) {
+        if (event.key !== "/" || event.metaKey || event.ctrlKey || event.altKey) return;
+        const target = event.target as HTMLElement | null;
+        const tag = target?.tagName;
+        if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || target?.isContentEditable) {
+          return;
+        }
+      } else if (event.altKey) {
         return;
       }
       const input = document.getElementById("global-search") as HTMLInputElement | null;

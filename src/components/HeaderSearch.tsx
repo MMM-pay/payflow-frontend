@@ -5,13 +5,22 @@ import { useI18n } from "@/i18n/provider";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { api } from "@/lib/api";
 import { config } from "@/lib/config";
-import { directTargets, parseQuery, planTargets, type SearchTarget } from "@/lib/search";
+import { useWallet } from "@/lib/wallet";
+import {
+  directTargets,
+  mandateTargets,
+  parseQuery,
+  planTargets,
+  type SearchTarget,
+} from "@/lib/search";
 
 /**
  * Header search: an address opens the merchant page or that account's
  * subscriptions, a number opens the mandate or plan with that id, and text
- * matches plan names. Plans are loaded once, on the first text query, from
- * the indexer when one is configured and from the contract otherwise.
+ * matches plan names and the signed-in account's own mandates. Plans are
+ * loaded once, on the first text query, from the indexer when one is
+ * configured and from the contract otherwise; mandates come from the indexer
+ * alongside them, and only when a wallet is connected.
  */
 export function HeaderSearch({ onNavigate }: { onNavigate: (href: string) => void }) {
   const { t: tr } = useI18n();
@@ -20,7 +29,11 @@ export function HeaderSearch({ onNavigate }: { onNavigate: (href: string) => voi
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
   const [plans, setPlans] = useState<{ id: number; name: string }[] | null>(null);
+  const [mandates, setMandates] = useState<
+    { id: number; merchant: string; plan_id: number }[]
+  >([]);
   const loading = useRef(false);
+  const { address } = useWallet();
 
   const parsed = useMemo(() => parseQuery(query), [query]);
 
@@ -41,9 +54,37 @@ export function HeaderSearch({ onNavigate }: { onNavigate: (href: string) => voi
     })();
   }, [parsed, plans]);
 
+  // The reader's own mandates, so a plan name or merchant finds the
+  // subscription itself. Only the indexer serves these; without one the
+  // search still works, just without this group.
+  useEffect(() => {
+    if (!address) {
+      setMandates([]);
+      return;
+    }
+    let cancelled = false;
+    void (async () => {
+      try {
+        const res = await api.mandatesOf(address);
+        if (!cancelled) setMandates(res ? res.mandates : []);
+      } catch {
+        if (!cancelled) setMandates([]);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [address]);
+
   const results: SearchTarget[] = useMemo(
-    () => (parsed.kind === "text" ? planTargets(plans ?? [], parsed.text) : directTargets(parsed)),
-    [parsed, plans],
+    () =>
+      parsed.kind === "text"
+        ? [
+            ...planTargets(plans ?? [], parsed.text),
+            ...mandateTargets(mandates, plans ?? [], parsed.text),
+          ]
+        : directTargets(parsed),
+    [parsed, plans, mandates],
   );
 
   function go(target: SearchTarget) {

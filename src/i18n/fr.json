@@ -975,6 +975,7 @@
   "{0}% retained after {1} months": "{0} % retenus après {1} mois",
   "{0}, net of protocol fee": "{0}, après déduction des frais du protocole",
   "{name} (plan #{id})": "{name} (plan n°{id})",
+  "{name} (your mandate #{id})": "{name} (votre mandat n°{id})",
   "· Plan #": "· Offre n°",
   "· protocol fee": "· frais du protocole",
   "· to": "· vers",

@@ -928,6 +928,7 @@
   "{0}% retained after {1} months": "{0} % verblieben nach {1} Monaten",
   "{0}, net of protocol fee": "{0}, nach Abzug der Protokollgebühr",
   "{name} (plan #{id})": "{name} (Angebot Nr. {id})",
+  "{name} (your mandate #{id})": "{name} (Ihr Mandat Nr. {id})",
   "· Plan #": "· Angebot Nr.",
   "· protocol fee": "· Protokollgebühr",
   "· to": "· bis",

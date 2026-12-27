@@ -972,6 +972,7 @@
   "{0}% retained after {1} months": "{0}% retenido después de {1} meses",
   "{0}, net of protocol fee": "{0}, neto de tarifa de protocolo",
   "{name} (plan #{id})": "{name} (plan #{id})",
+  "{name} (your mandate #{id})": "{name} (tu mandato #{id})",
   "· Plan #": "· Plan #",
   "· protocol fee": "· tarifa de protocolo",
   "· to": "· a",

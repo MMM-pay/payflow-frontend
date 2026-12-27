@@ -84,3 +84,35 @@ export function planTargets(
       href: routes.plan(p.id),
     }));
 }
+
+/**
+ * The signed-in account's own mandates whose plan name or merchant address
+ * contains `text`, case-insensitively, at most `limit`.
+ *
+ * Plan names are not on a mandate, so the caller passes the plan list it has
+ * already loaded for `planTargets`; a mandate whose plan is missing from it
+ * still matches on merchant.
+ */
+export function mandateTargets(
+  mandates: { id: number; merchant: string; plan_id: number }[],
+  plans: { id: number; name: string }[],
+  text: string,
+  limit = 8,
+): SearchTarget[] {
+  const needle = text.toLocaleLowerCase();
+  const nameOf = new Map(plans.map((p) => [p.id, p.name]));
+  return mandates
+    .filter((m) => {
+      const name = nameOf.get(m.plan_id) ?? "";
+      return (
+        (name && name.toLocaleLowerCase().includes(needle)) ||
+        m.merchant.toLocaleLowerCase().includes(needle)
+      );
+    })
+    .slice(0, limit)
+    .map((m) => ({
+      label: "{name} (your mandate #{id})",
+      values: { name: nameOf.get(m.plan_id) ?? m.merchant, id: String(m.id) },
+      href: routes.mandate(m.id),
+    }));
+}
