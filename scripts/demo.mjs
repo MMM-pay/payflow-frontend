@@ -164,21 +164,53 @@ async function simulate(server, cfg, source, contractId, method, args) {
   return { value: sim.result ? scValToNative(sim.result.retval) : undefined };
 }
 
-/** Simulate, sign as `source`, submit and wait. Returns the hash, ledger and decoded return value. */
+/**
+ * How long to keep asking for a submitted transaction. It is built with a
+ * 60 s time bound, so once this has passed it can no longer be included and
+ * is safe to rebuild and resubmit.
+ */
+const POLL_ATTEMPTS = 75;
+
+/** Where retry notices go; runDemo points it at its own logger. */
+let progressLog = () => {};
+const SUBMIT_ATTEMPTS = 3;
+
+/**
+ * Simulate, sign as `source`, submit and wait. Returns the hash, ledger and decoded return value.
+ *
+ * A busy public testnet can answer TRY_AGAIN_LATER, or accept a transaction
+ * and then drop it, so it is never found. Both are retried with a freshly
+ * built transaction (new sequence number and time bound). A transaction that
+ * was included and FAILED is never retried: that is a real error.
+ */
 async function invoke(server, cfg, source, contractId, method, args) {
-  const tx = await build(server, cfg, source, contractId, method, args);
-  const prepared = await server.prepareTransaction(tx);
-  prepared.sign(source);
-  const sent = await server.sendTransaction(prepared);
-  if (sent.status === "ERROR") {
-    throw new Error(`${method} was rejected by the RPC: ${JSON.stringify(sent.errorResult ?? sent)}`);
+  const log = progressLog;
+  let lastHash = "";
+  for (let attempt = 1; attempt <= SUBMIT_ATTEMPTS; attempt += 1) {
+    const tx = await build(server, cfg, source, contractId, method, args);
+    const prepared = await server.prepareTransaction(tx);
+    prepared.sign(source);
+    const sent = await server.sendTransaction(prepared);
+    lastHash = sent.hash;
+    if (sent.status === "ERROR") {
+      throw new Error(`${method} was rejected by the RPC: ${JSON.stringify(sent.errorResult ?? sent)}`);
+    }
+    if (sent.status === "TRY_AGAIN_LATER") {
+      log(`   … the network is busy; resubmitting ${method} (attempt ${attempt + 1} of ${SUBMIT_ATTEMPTS})`);
+      await sleep(5_000 * attempt);
+      continue;
+    }
+    const done = await server.pollTransaction(sent.hash, { attempts: POLL_ATTEMPTS, sleepStrategy: () => 1_000 });
+    if (done.status === rpc.Api.GetTransactionStatus.SUCCESS) {
+      const value = done.returnValue ? scValToNative(done.returnValue) : undefined;
+      return { hash: sent.hash, ledger: done.ledger, value };
+    }
+    if (done.status === rpc.Api.GetTransactionStatus.FAILED) {
+      throw new Error(`${method} failed on-chain; tx ${sent.hash}`);
+    }
+    log(`   … ${method} was not included in time; resubmitting (attempt ${attempt + 1} of ${SUBMIT_ATTEMPTS})`);
   }
-  const done = await server.pollTransaction(sent.hash, { attempts: 30, sleepStrategy: () => 1_000 });
-  if (done.status !== rpc.Api.GetTransactionStatus.SUCCESS) {
-    throw new Error(`${method} failed on-chain (${done.status}); tx ${sent.hash}`);
-  }
-  const value = done.returnValue ? scValToNative(done.returnValue) : undefined;
-  return { hash: sent.hash, ledger: done.ledger, value };
+  throw new Error(`${method} was not included after ${SUBMIT_ATTEMPTS} attempts; last tx ${lastHash}`);
 }
 
 async function vaultBalance(server, cfg, source, user) {
@@ -208,6 +240,7 @@ async function waitForLedgerTime(server, unixSeconds, log) {
 
 export async function runDemo({ fast = false, env = process.env, log = console.log } = {}) {
   const cfg = demoConfig(env);
+  progressLog = log;
   const server = new rpc.Server(cfg.rpcUrl, { allowHttp: cfg.rpcUrl.startsWith("http://") });
   const steps = [];
   const record = (step, result) => {
