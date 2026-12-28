@@ -1,7 +1,7 @@
 # AGENTS.md: running Payflow
 
 The commands a judge, reviewer or coding agent needs, and nothing else. The
-background is in [README.md](README.md#stellar-hacks-full-orbit-2026--start-here).
+background is in [README.md](README.md#1-judges-guide).
 
 ## Requirements
 
