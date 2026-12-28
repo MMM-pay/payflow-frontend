@@ -18,3 +18,6 @@ playwright-report/
 
 # Drawn by scripts/generate-og.mjs before every build.
 public/og/
+
+# Written by `npm run demo`: hashes of one run on testnet.
+demo-receipt.json

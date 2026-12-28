@@ -279,7 +279,10 @@ export function WalletLayoutInner({ children }: { children: React.ReactNode }) {
                 className="shrink-0 flex items-center gap-2 text-lg font-semibold tracking-tight"
               >
                 <Image
-                  src="/icon-192.png"
+                  // next/image does not add basePath to a string src, so on
+                  // GitHub Pages (/payflow-frontend) a bare "/icon-192.png"
+                  // resolves to the domain root and 404s.
+                  src={`${process.env.NEXT_PUBLIC_BASE_PATH ?? ""}/icon-192.png`}
                   alt=""
                   width={24}
                   height={24}
