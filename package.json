@@ -6,6 +6,7 @@
   "license": "Apache-2.0",
   "scripts": {
     "dev": "next dev",
+    "demo": "node scripts/demo.mjs",
     "og": "node scripts/generate-og.mjs",
     "prebuild": "npm run og",
     "build": "next build && node scripts/apply-csp.mjs",
