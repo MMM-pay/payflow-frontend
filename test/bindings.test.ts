@@ -146,8 +146,10 @@ describe("generated contract bindings", () => {
     // makes the contract reject the invocation with MismatchingParameterLen.
     expect(decoded(calls[0])).toEqual([SUBSCRIBER, 7n, 12]);
     expect(calls[0]?.method).toBe("subscribe");
-    // set_paused is a merchant-side call: the source is not an argument.
-    expect(decoded(calls[1])).toEqual([7n, true]);
+    // `set_paused(subscriber, mandate_id, paused)`: the subscriber authorises
+    // the pause, so its address leads, as in the deployed contract and on
+    // payflow-contract main. Without it the call fails with UnexpectedSize.
+    expect(decoded(calls[1])).toEqual([SUBSCRIBER, 7n, true]);
     expect(calls[1]?.method).toBe("set_paused");
     expect(decoded(calls[2])).toEqual([MERCHANT, 7n, 5_000_000n]);
     expect(calls[2]?.method).toBe("refund");

@@ -457,7 +457,10 @@ export const subscriptionMethods = {
   setPaused: writeMethod<[mandateId: number | bigint, paused: boolean]>(
     "set_paused",
     "subscription",
-    (_source, mandateId, paused) => [arg.u64(mandateId), arg.bool(paused)],
+    // set_paused(subscriber, mandate_id, paused): the subscriber authorises
+    // the change, so its address is the first argument on every deployed
+    // version. Omitting it fails on-chain with Error(WasmVm, UnexpectedSize).
+    (source, mandateId, paused) => [arg.address(source), arg.u64(mandateId), arg.bool(paused)],
   ),
   /**
    * Subscriber side: pause billing until a point in time, from the interface
