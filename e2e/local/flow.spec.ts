@@ -55,6 +55,12 @@ test("merchant publishes a plan", async ({ page }) => {
   await page.goto("/merchant/", { waitUntil: "networkidle" });
   await installTestWallet(page, merchant.secret, contracts.networkPassphrase);
   await connectTestWallet(page, merchant.publicKey);
+  // Loading the plan list changes the height of the panels above the form. A
+  // click during that shift is pressed on the button and released elsewhere,
+  // so the browser never fires it.
+  await expect(page.getByText("Seed plan", { exact: true }).first()).toBeVisible({
+    timeout: 30_000,
+  });
 
   // The published form's own ids: the page also repeats the token symbol in
   // other labels, so the id is the unambiguous handle.
