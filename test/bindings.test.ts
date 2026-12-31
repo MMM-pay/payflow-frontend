@@ -9,6 +9,7 @@ import {
   type ContractScope,
   type SignXdr,
 } from "@/lib/bindings";
+import contractInterface from "./fixtures/contract-interface.json";
 
 /**
  * The bindings replace the hand-written contract wrappers, so a wrong method
@@ -85,7 +86,7 @@ describe("generated contract bindings", () => {
     expect(decoded(calls[0])).toEqual([42n]);
   });
 
-  it("writes deposit_for without passing the caller as an argument", async () => {
+  it("writes deposit_for with the caller as the operator", async () => {
     const { calls, client } = harness();
     await client.depositFor(MERCHANT, SIGN, SUBSCRIBER, SAC_ADDRESS, 10_000_000n);
 
@@ -94,65 +95,54 @@ describe("generated contract bindings", () => {
       method: "deposit_for",
       source: MERCHANT,
     });
-    expect(decoded(calls[0])).toEqual([SUBSCRIBER, SAC_ADDRESS, 10_000_000n]);
+    expect(decoded(calls[0])).toEqual([MERCHANT, SUBSCRIBER, SAC_ADDRESS, 10_000_000n]);
   });
 
-  it("omits create_plan's trial argument when the caller has none", async () => {
+  it("publishes a plan as a batch of one, with its trial", async () => {
     const { calls, client } = harness();
-    await client.createPlan(MERCHANT, SIGN, {
+    const plan = {
       token: SAC_ADDRESS,
       amount: 10_000_000n,
       period: 2_592_000,
       name: "Pro Monthly",
-    });
+    };
+    await client.createPlan(MERCHANT, SIGN, plan);
+    await client.createPlan(MERCHANT, SIGN, { ...plan, trial: 604_800 });
 
-    expect(decoded(calls[0])).toEqual([
-      MERCHANT,
-      SAC_ADDRESS,
-      10_000_000n,
-      2_592_000n,
-      "Pro Monthly",
-    ]);
-  });
-
-  it("appends create_plan's trial argument when one is supplied", async () => {
-    const { calls, client } = harness();
-    await client.createPlan(MERCHANT, SIGN, {
-      token: SAC_ADDRESS,
+    expect(calls[0]?.method).toBe("create_plans");
+    const [merchant, plans] = decoded(calls[0]) as [string, Record<string, unknown>[]];
+    expect(merchant).toBe(MERCHANT);
+    expect(plans).toHaveLength(1);
+    expect(plans[0]).toMatchObject({
+      accepted_tokens: [SAC_ADDRESS],
       amount: 10_000_000n,
-      period: 2_592_000,
+      period: 2_592_000n,
       name: "Pro Monthly",
-      trial: 604_800,
+      trial_period_secs: 0n,
+      setup_fee: 0n,
     });
-
-    expect(decoded(calls[0])).toEqual([
-      MERCHANT,
-      SAC_ADDRESS,
-      10_000_000n,
-      2_592_000n,
-      "Pro Monthly",
-      604_800n,
-    ]);
+    const [, withTrial] = decoded(calls[1]) as [string, Record<string, unknown>[]];
+    expect(withTrial[0]).toMatchObject({ trial_period_secs: 604_800n });
   });
 
   it("encodes subscription writes with their contract-specific arguments", async () => {
     const { calls, client } = harness();
-    await client.subscribe(SUBSCRIBER, SIGN, 7n, 12);
+    await client.subscribe(SUBSCRIBER, SIGN, 7n, SAC_ADDRESS, 12);
+    await client.subscribeWithDeposit(SUBSCRIBER, SIGN, 7n, SAC_ADDRESS, 12, 50_000_000n, MERCHANT);
     await client.setPaused(SUBSCRIBER, SIGN, 7n, true);
     await client.refund(MERCHANT, SIGN, 7n, 5_000_000n);
+    await client.charge(MERCHANT, SIGN, 7n);
 
-    // `subscribe(subscriber, plan_id, max_charges)` opens the mandate: the
-    // cap is part of the subscription itself, not a later call. Dropping it
-    // makes the contract reject the invocation with MismatchingParameterLen.
-    expect(decoded(calls[0])).toEqual([SUBSCRIBER, 7n, 12]);
-    expect(calls[0]?.method).toBe("subscribe");
-    // `set_paused(subscriber, mandate_id, paused)`: the subscriber authorises
-    // the pause, so its address leads, as in the deployed contract and on
-    // payflow-contract main. Without it the call fails with UnexpectedSize.
-    expect(decoded(calls[1])).toEqual([SUBSCRIBER, 7n, true]);
-    expect(calls[1]?.method).toBe("set_paused");
-    expect(decoded(calls[2])).toEqual([MERCHANT, 7n, 5_000_000n]);
-    expect(calls[2]?.method).toBe("refund");
+    // The cap and the deposit are separate arguments: passing one as the other
+    // would open a mandate the subscriber did not agree to.
+    expect(decoded(calls[0])).toEqual([SUBSCRIBER, 7n, SAC_ADDRESS, 12, 0n, null]);
+    expect(decoded(calls[1])).toEqual([
+      SUBSCRIBER, 7n, SAC_ADDRESS, 12, 0n, 50_000_000n, MERCHANT,
+    ]);
+    expect(decoded(calls[2])).toEqual([SUBSCRIBER, 7n, true]);
+    expect(decoded(calls[3])).toEqual([MERCHANT, 7n, 5_000_000n]);
+    // The caller of `charge` is the keeper, who receives the tip.
+    expect(decoded(calls[4])).toEqual([MERCHANT, 7n]);
   });
 
   it("reads paged indexes with address and u32 bounds", async () => {
@@ -164,5 +154,81 @@ describe("generated contract bindings", () => {
       method: "merchant_plans",
     });
     expect(decoded(calls[0])).toEqual([MERCHANT, 0, 50]);
+  });
+});
+
+/**
+ * `contract-interface.json` is every entry point and its argument types, taken
+ * from the contracts this app is deployed against. A binding that names a
+ * method the contract does not have, or passes the wrong number or type of
+ * arguments, fails here instead of in a user's wallet.
+ */
+describe("bindings match the deployed contract interface", () => {
+  const SAMPLES: Record<string, unknown[]> = {
+    createPlan: [{ token: SAC_ADDRESS, amount: 1n, period: 60, name: "Plan", trial: 60 }],
+    depositFor: [SUBSCRIBER, SAC_ADDRESS, 1n],
+    deposit: [SAC_ADDRESS, 1n],
+    withdraw: [SAC_ADDRESS, 1n],
+    subscribe: [1n, SAC_ADDRESS, 1, SUBSCRIBER],
+    subscribeWithDeposit: [1n, SAC_ADDRESS, 1, 1n, SUBSCRIBER],
+    setPlanActive: [1n, true],
+    setPaused: [1n, true],
+    setPlanName: [1n, "Name"],
+    setProfile: ["Name", "https://example.com"],
+    transferMandate: [1n, SUBSCRIBER, 0],
+    vaultBalance: [SUBSCRIBER, SAC_ADDRESS],
+    merchantPlans: [MERCHANT, 0, 1],
+    merchantMandates: [MERCHANT, 0, 1],
+    subscriberMandates: [SUBSCRIBER, 0, 1],
+    merchantPlanCount: [MERCHANT],
+    merchantMandateCount: [MERCHANT],
+    subscriberMandateCount: [SUBSCRIBER],
+    getProfile: [MERCHANT],
+  };
+
+  /** Whether an encoded argument has the type the contract declares. */
+  function matches(value: xdr.ScVal, type: string): boolean {
+    const kind = value.type;
+    const option = /^option<(.*)>$/.exec(type);
+    if (option) return kind === "scvVoid" || matches(value, option[1]!);
+    const vec = /^vec<(.*)>$/.exec(type);
+    if (vec) {
+      return value.type === "scvVec" && (value.vec ?? []).every((item) => matches(item, vec[1]!));
+    }
+    if (type === "PlanParams") {
+      const fields = contractInterface.plan_registry.structs.PlanParams as Record<string, string>;
+      const entries = value.type === "scvMap" ? (value.map ?? []) : [];
+      return (
+        entries.length === Object.keys(fields).length &&
+        entries.every((entry) => {
+          const field = fields[String(scValToNative(entry.key))];
+          return field !== undefined && matches(entry.val, field);
+        })
+      );
+    }
+    return kind.toLowerCase() === `scv${type}`;
+  }
+
+  const methods = Object.entries({
+    ...planRegistryMethods,
+    ...vaultMethods,
+    ...subscriptionMethods,
+  });
+
+  it.each(methods)("%s", async (name, method) => {
+    const functions = contractInterface[method.scope].functions as Record<string, string[]>;
+    const expected = functions[method.method];
+    expect(expected, `${method.scope} has no ${method.method}`).toBeDefined();
+
+    const { calls, client } = harness();
+    const call = (client as Record<string, (...args: unknown[]) => Promise<unknown>>)[name]!;
+    const samples = SAMPLES[name] ?? [1n, 1, 1];
+    await (method.kind === "read" ? call(MERCHANT, ...samples) : call(MERCHANT, SIGN, ...samples));
+
+    const args = calls[0]!.args;
+    expect(args.map((value) => value.type)).toHaveLength(expected!.length);
+    args.forEach((value, index) => {
+      expect(matches(value, expected![index]!), `argument ${index} is ${value.type}, not ${expected![index]}`).toBe(true);
+    });
   });
 });

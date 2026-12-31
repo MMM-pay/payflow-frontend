@@ -6,6 +6,29 @@ All notable changes to payflow-frontend. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- **The app now runs on the payflow-contract v0.3.0 testnet deployment.** The
+  bindings, error messages, demo script and local e2e deploy follow its
+  interface, and the default contract ids are the new ones. Trials, refunds,
+  discounts, plan changes, dated pauses, plan renames and merchant profiles
+  work on testnet as a result. The merchant-side pause button is gone: the
+  contract only lets the subscriber pause.
+- `npm run demo` also covers one-signature subscribing, the keeper tip and an
+  on-chain dispute with a partial refund.
+
+### Fixed
+
+- Subscribing from a plan card with a deposit passed the deposit as the charge
+  limit.
+- The merchant refund form always offered up to 0, because list rows carry the
+  amount as a string.
+- The merchant profile panel appeared once more after every re-render, because
+  it shared a React key with its neighbour.
+- Two dialogs open at once fought over focus until the call stack overflowed.
+- Native XLM amounts were labelled "native".
+- A merchant with no plans was not offered a free trial on the first one.
+
 ### Added
 
 - **Subscribers can top up by whole periods (#291).** Each subscription on

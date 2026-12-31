@@ -1490,3 +1490,15 @@ describe("MerchantPage plan form required-field validation (#538)", () => {
     expect((publish as HTMLButtonElement).disabled).toBe(false);
   });
 });
+
+describe("MerchantPage panels", () => {
+  it("shows the profile panel once however often the page re-renders", async () => {
+    // Two sibling panels shared a key, so React left a copy behind each time.
+    render(<MerchantPage />);
+    const price = await screen.findByLabelText(/price/i);
+    for (const value of ["1", "2", "3"]) {
+      fireEvent.change(price, { target: { value } });
+    }
+    expect(screen.getAllByText("Merchant profile")).toHaveLength(1);
+  });
+});

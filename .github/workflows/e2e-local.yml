@@ -35,7 +35,7 @@ jobs:
       E2E_FRIENDBOT_URL: http://127.0.0.1:8000/friendbot
       E2E_HORIZON_URL: http://127.0.0.1:8000
       E2E_NETWORK_PASSPHRASE: Standalone Network ; February 2017
-      E2E_CONTRACT_RELEASE: v0.2.0
+      E2E_CONTRACT_RELEASE: v0.3.0
     steps:
       - uses: actions/checkout@v7
 

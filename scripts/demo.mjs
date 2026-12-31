@@ -10,14 +10,18 @@
  * and no keys of yours:
  *
  *   1. a merchant publishes a 60-second plan          plan_registry.create_plan
- *   2. a subscriber funds the vault                   vault.deposit
- *   3. the subscriber signs a capped mandate          subscription.subscribe
- *   4. an UNRELATED keeper account bills it           subscription.charge
- *   5. billing again too early is refused             simulated: Error #6 NotDue
- *   6. after one period, the keeper bills again       subscription.charge
- *   7. the subscriber cancels                         subscription.cancel
- *   8. billing a cancelled mandate is refused         simulated: Error #5 MandateNotActive
- *   9. the subscriber withdraws what is left          vault.withdraw
+ *   2. a subscriber funds the vault and signs a
+ *      capped mandate, with one signature             subscription.subscribe_with_deposit
+ *   3. an UNRELATED keeper account bills it and
+ *      earns the plan's 1% tip                        subscription.charge
+ *   4. billing again too early is refused             simulated: Error #306 NotDue
+ *   5. after one period, the keeper bills again       subscription.charge
+ *   6. the subscriber disputes that charge            subscription.dispute_charge
+ *   7. billing a disputed mandate is refused          simulated: Error #378 MandateDisputed
+ *   8. the merchant settles it with a refund          subscription.resolve_dispute
+ *   9. the subscriber cancels                         subscription.cancel
+ *  10. billing a cancelled mandate is refused         simulated: Error #305 MandateNotActive
+ *  11. the subscriber withdraws what is left          vault.withdraw
  *
  * Every submitted transaction's hash is printed with a stellar.expert link and
  * written to demo-receipt.json, so each step can be checked on-chain.
@@ -37,15 +41,16 @@ import {
   rpc,
   scValToNative,
   TransactionBuilder,
+  xdr,
 } from "@stellar/stellar-sdk";
 
 export const DEFAULTS = {
   rpcUrl: "https://soroban-testnet.stellar.org",
   passphrase: "Test SDF Network ; September 2015",
   friendbot: "https://friendbot.stellar.org",
-  planRegistry: "CDQ5EJTVXXX2CBMHWP3BGGUDHSK6D4I25IF5XXH3QGL2TNTBMJUOFKDB",
-  vault: "CBNQEWSYYQOKNX5KB62OFT6ID5TCVSWN4PS4AXAJK6IWUEXOLVN6DXII",
-  subscription: "CD5YZUJU6WLFIHGAV4J2BV42GCVZE5ZGDUGSW5CBRIA47TQHSZZW3XMM",
+  planRegistry: "CAWYEDOVCMOGCATG4GQ6DLDZBDDMEU5IM56UOCU4N4VGLGJVKFH5CWEF",
+  vault: "CC4RR234RNXSHADIXUBE5E3P5OJ7MCKXDSZR2FF6HZKIG4UFROHV6GLY",
+  subscription: "CAEUOVWVGHNVUR2CY6VZQBDCC44XZSYQWFEGXF6Q2AYT64JSYSYDRSBK",
   token: "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
   app: "https://mmm-pay.github.io/payflow-frontend",
 };
@@ -54,7 +59,7 @@ export const DEFAULTS = {
 export const STROOPS_PER_XLM = 10_000_000n;
 
 /** Plan price, deposit and period used by the demo. 60 s is the registry minimum. */
-export const DEMO_PLAN = { amount: 1n * STROOPS_PER_XLM, period: 60, maxCharges: 3 };
+export const DEMO_PLAN = { amount: 1n * STROOPS_PER_XLM, period: 60, maxCharges: 3, keeperBps: 100 };
 export const DEMO_DEPOSIT = 5n * STROOPS_PER_XLM;
 
 /** Resolve the demo's configuration from NEXT_PUBLIC_* variables, falling back to testnet. */
@@ -103,10 +108,12 @@ export function contractErrorCode(message) {
   return match ? Number(match[1]) : null;
 }
 
-/** What one charge pays the merchant and the protocol, mirroring the contract's integer math. */
-export function splitCharge(amount, feeBps) {
+/** What one charge pays the merchant, the protocol and the keeper, mirroring the contract's integer math. */
+export function splitCharge(amount, feeBps, keeperBps = 0) {
   const fee = (BigInt(amount) * BigInt(feeBps)) / 10_000n;
-  return { merchant: BigInt(amount) - fee, fee };
+  const afterFee = BigInt(amount) - fee;
+  const tip = (afterFee * BigInt(keeperBps)) / 10_000n;
+  return { merchant: afterFee - tip, fee, tip };
 }
 
 /** JSON.stringify replacer: contract return values decode to bigint. */
@@ -147,6 +154,13 @@ function i128(value) {
 function str(value) {
   return nativeToScVal(String(value), { type: "string" });
 }
+
+function symbol(value) {
+  return nativeToScVal(value, { type: "symbol" });
+}
+
+/** `Option::None`. */
+const NONE = xdr.ScVal.scvVoid();
 
 async function build(server, cfg, source, contractId, method, args) {
   const account = await server.getAccount(source.publicKey());
@@ -260,66 +274,100 @@ export async function runDemo({ fast = false, env = process.env, log = console.l
   log(`   merchant   ${merchant.publicKey()}\n   subscriber ${subscriber.publicKey()}\n   keeper     ${keeper.publicKey()}`);
 
   const feeBps = Number((await simulate(server, cfg, keeper, cfg.subscription, "fee_bps", [])).value ?? 0);
-  const split = splitCharge(DEMO_PLAN.amount, feeBps);
+  const split = splitCharge(DEMO_PLAN.amount, feeBps, DEMO_PLAN.keeperBps);
 
-  log(`\n2) Merchant publishes a plan: ${formatXlm(DEMO_PLAN.amount)} every ${DEMO_PLAN.period} s`);
+  /** Bill the mandate as the keeper and check the split the contract reports. */
+  const charge = async (label) => {
+    const result = await invoke(server, cfg, keeper, cfg.subscription, "charge", [addr(keeper.publicKey()), u64(mandateId)]);
+    if (BigInt(result.value.merchant_amount) !== split.merchant || BigInt(result.value.fee) !== split.fee) {
+      throw new Error(`unexpected split: ${JSON.stringify(result.value, jsonBigInt)}`);
+    }
+    record(label, result);
+  };
+  /** Simulate a charge that the contract must refuse with exactly `code`. */
+  const refused = async (code, name) => {
+    const r = await simulate(server, cfg, keeper, cfg.subscription, "charge", [addr(keeper.publicKey()), u64(mandateId)]);
+    if (r.code !== code) throw new Error(`expected ${name} (#${code}), got ${r.error ?? "success"}`);
+    record(`charge refused: Error(Contract, #${code}) ${name} (simulated, nothing submitted)`, {});
+  };
+
+  log(`\n2) Merchant publishes a plan: ${formatXlm(DEMO_PLAN.amount)} every ${DEMO_PLAN.period} s, with a 1% tip for whoever bills it`);
   const name = `Full Orbit demo ${new Date().toISOString().slice(0, 16)}`;
   const plan = await invoke(server, cfg, merchant, cfg.planRegistry, "create_plan", [
     addr(merchant.publicKey()),
-    addr(cfg.token),
+    xdr.ScVal.scvVec([addr(cfg.token)]), // accepted_tokens
     i128(DEMO_PLAN.amount),
     u64(DEMO_PLAN.period),
     str(name),
+    str("Published by npm run demo"), // description
+    u32(DEMO_PLAN.keeperBps),
+    symbol("general"), // category
+    str(""), // terms_uri
+    u64(0), // available_until: no end date
+    u32(0), // referral_bps
+    NONE, // payout: the merchant itself
+    u32(0), // max_subscribers: unlimited
+    NONE, // retry_window_ledgers
   ]);
   const planId = BigInt(plan.value);
   record(`create_plan → plan #${planId} "${name}"`, plan);
 
-  log(`\n3) Subscriber deposits ${formatXlm(DEMO_DEPOSIT)} into the vault (funds stay theirs until a charge)`);
-  record("vault.deposit", await invoke(server, cfg, subscriber, cfg.vault, "deposit", [
-    addr(subscriber.publicKey()),
-    addr(cfg.token),
-    i128(DEMO_DEPOSIT),
-  ]));
-
-  log(`\n4) Subscriber signs a mandate capped at ${DEMO_PLAN.maxCharges} charges`);
-  const sub = await invoke(server, cfg, subscriber, cfg.subscription, "subscribe", [
+  log(`\n3) Subscriber funds the vault with ${formatXlm(DEMO_DEPOSIT)} and signs a mandate capped at ${DEMO_PLAN.maxCharges} charges, in one transaction`);
+  const sub = await invoke(server, cfg, subscriber, cfg.subscription, "subscribe_with_deposit", [
     addr(subscriber.publicKey()),
     u64(planId),
+    addr(cfg.token),
     u32(DEMO_PLAN.maxCharges),
+    i128(0), // max_total: no separate spend cap
+    i128(DEMO_DEPOSIT),
+    NONE, // referrer
   ]);
   const mandateId = BigInt(sub.value);
-  record(`subscribe → mandate #${mandateId}`, sub);
+  record(`subscribe_with_deposit → mandate #${mandateId}`, sub);
 
-  log("\n5) An unrelated keeper account bills the mandate (charge is permissionless)");
+  log("\n4) An unrelated keeper account bills the mandate (charge is permissionless)");
   const merchantBefore = await tokenBalance(server, cfg, keeper, merchant.publicKey());
-  record("charge #1 (signed by the keeper, not the merchant)", await invoke(server, cfg, keeper, cfg.subscription, "charge", [u64(mandateId)]));
+  await charge("charge #1 (signed by the keeper, not the merchant)");
 
-  log("\n6) Billing again before the period has passed is refused by the contract");
-  const early = await simulate(server, cfg, keeper, cfg.subscription, "charge", [u64(mandateId)]);
-  if (early.code !== 6) throw new Error(`expected NotDue (#6), got ${early.error ?? "success"}`);
-  record("early charge rejected: Error(Contract, #6) NotDue — nothing submitted", {});
+  log("\n5) Billing again before the period has passed is refused by the contract");
+  await refused(306, "NotDue");
 
   let charges = 1n;
   if (!fast) {
-    log(`\n7) Waiting one billing period on the ledger clock, then billing again`);
+    log("\n6) Waiting one billing period on the ledger clock, then billing again");
     const mandate = (await simulate(server, cfg, keeper, cfg.subscription, "get_mandate", [u64(mandateId)])).value;
     await waitForLedgerTime(server, Number(mandate.next_charge), log);
-    record("charge #2", await invoke(server, cfg, keeper, cfg.subscription, "charge", [u64(mandateId)]));
+    await charge("charge #2");
     charges = 2n;
   } else {
-    log("\n7) --fast: skipping the one-period wait and the second charge");
+    log("\n6) --fast: skipping the one-period wait and the second charge");
   }
+  const received = (await tokenBalance(server, cfg, keeper, merchant.publicKey())) - merchantBefore;
 
-  log("\n8) Subscriber cancels; the mandate can never be billed again");
+  log("\n7) Subscriber disputes the last charge; nothing more can be billed until it is settled");
+  record("dispute_charge", await invoke(server, cfg, subscriber, cfg.subscription, "dispute_charge", [
+    addr(subscriber.publicKey()),
+    u64(mandateId),
+  ]));
+  await refused(378, "MandateDisputed");
+
+  const refund = split.merchant / 2n;
+  log(`\n8) Merchant settles the dispute by refunding half of it, ${formatXlm(refund)}, straight to the subscriber's wallet`);
+  record("resolve_dispute", await invoke(server, cfg, merchant, cfg.subscription, "resolve_dispute", [
+    addr(merchant.publicKey()),
+    u64(mandateId),
+    i128(refund),
+  ]));
+  const settled = (await simulate(server, cfg, keeper, cfg.subscription, "get_mandate", [u64(mandateId)])).value;
+
+  log("\n9) Subscriber cancels; the mandate can never be billed again");
   record("cancel", await invoke(server, cfg, subscriber, cfg.subscription, "cancel", [
     addr(subscriber.publicKey()),
     u64(mandateId),
   ]));
-  const after = await simulate(server, cfg, keeper, cfg.subscription, "charge", [u64(mandateId)]);
-  if (after.code !== 5) throw new Error(`expected MandateNotActive (#5), got ${after.error ?? "success"}`);
-  record("charge after cancel rejected: Error(Contract, #5) MandateNotActive — nothing submitted", {});
+  await refused(305, "MandateNotActive");
 
-  log("\n9) Subscriber withdraws everything left in the vault");
+  log("\n10) Subscriber withdraws everything left in the vault");
   const left = await vaultBalance(server, cfg, subscriber, subscriber.publicKey());
   record(`vault.withdraw ${formatXlm(left)}`, await invoke(server, cfg, subscriber, cfg.vault, "withdraw", [
     addr(subscriber.publicKey()),
@@ -327,15 +375,16 @@ export async function runDemo({ fast = false, env = process.env, log = console.l
     i128(left),
   ]));
 
-  const merchantAfter = await tokenBalance(server, cfg, keeper, merchant.publicKey());
-  const received = merchantAfter - merchantBefore;
   const expected = split.merchant * charges;
   const expectedLeft = DEMO_DEPOSIT - DEMO_PLAN.amount * charges;
   log("\nResult");
-  log(`   protocol fee frozen into the mandate: ${feeBps} bps`);
+  log(`   each ${formatXlm(DEMO_PLAN.amount)} charge: ${formatXlm(split.merchant)} merchant, ${formatXlm(split.fee)} protocol (${feeBps} bps), ${formatXlm(split.tip)} keeper`);
   log(`   merchant received ${formatXlm(received)} (expected ${formatXlm(expected)} = ${charges} × ${formatXlm(split.merchant)})`);
-  log(`   subscriber got back ${formatXlm(left)} (expected ${formatXlm(expectedLeft)})`);
-  if (received !== expected || left !== expectedLeft) throw new Error("balances do not match the contract's arithmetic");
+  log(`   refund recorded on the mandate: ${formatXlm(settled.refunded)} (expected ${formatXlm(refund)})`);
+  log(`   subscriber withdrew ${formatXlm(left)} (expected ${formatXlm(expectedLeft)})`);
+  if (received !== expected || left !== expectedLeft || BigInt(settled.refunded) !== refund) {
+    throw new Error("balances do not match the contract's arithmetic");
+  }
 
   const receipt = {
     network: cfg.passphrase,
@@ -346,7 +395,8 @@ export async function runDemo({ fast = false, env = process.env, log = console.l
     mandateId: mandateId.toString(),
     feeBps,
     merchantReceivedStroops: received.toString(),
-    refundedStroops: left.toString(),
+    disputeRefundStroops: refund.toString(),
+    withdrawnStroops: left.toString(),
     steps,
     app: {
       plan: `${cfg.app}/subscribe/?plan=${planId}`,

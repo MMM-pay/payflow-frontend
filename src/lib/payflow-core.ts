@@ -35,59 +35,101 @@ export type SignXdr = (
  */
 const ERRORS: Record<string, Record<number, string>> = {
   plan_registry: {
-    1: "The plan registry is already set up.", // AlreadyInitialized
-    2: "The plan registry has not been set up yet.", // NotInitialized
-    3: "That plan does not exist.", // PlanNotFound
-    4: "You do not own that plan.", // NotPlanOwner
-    5: "Amount must be greater than zero.", // InvalidAmount
+    101: "The plan registry is already set up.", // AlreadyInitialized
+    102: "The plan registry has not been set up yet.", // NotInitialized
+    103: "That plan does not exist.", // PlanNotFound
+    104: "You do not own that plan.", // NotPlanOwner
+    105: "Amount must be greater than zero.", // InvalidAmount
     // Shared with the publish form's pre-flight check: a merchant who is told
     // "at least 60 seconds" by the form and sees the same words if they
     // somehow reach the simulation is not being given two different rules.
-    6: MIN_PERIOD_MESSAGE, // InvalidPeriod
-    7: "That plan name is too long.", // NameTooLong
-    8: "That merchant has not set up a profile yet.", // ProfileNotFound
-    9: "That profile name is too long.", // ProfileNameTooLong
-    10: "That profile URL is too long.", // ProfileUrlTooLong
+    106: MIN_PERIOD_MESSAGE, // InvalidPeriod
+    107: "That plan name is too long.", // NameTooLong
+    108: "That merchant has not set up a profile yet.", // ProfileNotFound
+    109: "That profile name is too long.", // ProfileNameTooLong
+    110: "That profile URL is too long.", // ProfileUrlTooLong
+    116: "That plan name is too long.", // PlanNameTooLong
+    119: "That price is below the smallest amount a plan can charge.", // AmountTooLow
+    127: "That address cannot be used here.", // InvalidAddress
+    128: "That token cannot be used for a plan.", // InvalidToken
+    143: "That plan was deleted by its merchant.", // PlanSoftDeleted
+    144: "Choose a start time in the future.", // InvalidActivationLedger
   },
   vault: {
-    1: "The vault is already set up.", // AlreadyInitialized
-    2: "The vault has not been set up yet.", // NotInitialized
-    3: "Amount must be greater than zero.", // InvalidAmount
-    4: "Not enough balance in your vault.", // InsufficientBalance
-    5: "The vault is not wired to a subscription contract yet.", // SubscriptionNotSet
+    201: "The vault is already set up.", // AlreadyInitialized
+    202: "The vault has not been set up yet.", // NotInitialized
+    203: "Amount must be greater than zero.", // InvalidAmount
+    204: "Not enough balance in your vault.", // InsufficientBalance
+    205: "The vault is not wired to a subscription contract yet.", // SubscriptionNotSet
+    206: "The vault does not accept that token.", // TokenNotAllowed
+    207: "That deposit would go over the vault's deposit cap.", // DepositCapExceeded
+    212: "That would go over the vault's spending limit.", // SpendLimitExceeded
+    215: "Too many vault operations in one minute. Wait a moment and try again.", // RateLimitExceeded
+    217: "That address cannot be used here.", // ZeroAddress
+    222: "That address cannot be used here.", // InvalidAddress
+    227: "That would leave the vault below its minimum balance.", // BelowMinBalance
+    228: "The owner of that vault has not chosen you to fund it.", // NotOperator
+    235: "The vault is paused. Try again later.", // Paused
   },
   subscription: {
-    1: "The subscription contract is already set up.", // AlreadyInitialized
-    2: "The subscription contract has not been set up yet.", // NotInitialized
-    3: "That subscription does not exist.", // MandateNotFound
-    4: "You are not the subscriber on this mandate.", // NotSubscriber
-    5: "This subscription is not active.", // MandateNotActive
-    6: "This subscription is not due yet.", // NotDue
-    7: "That plan is no longer accepting subscribers.", // PlanInactive
-    8: "That protocol fee is above the 10% ceiling.", // FeeTooHigh
-    9: "This subscription has reached its charge limit.", // MaxChargesReached
-    10: "That charge limit is not valid.", // InvalidMaxCharges
-    11: "Only the merchant on this subscription can end it.", // NotMerchant
+    301: "The subscription contract is already set up.", // AlreadyInitialized
+    302: "The subscription contract has not been set up yet.", // NotInitialized
+    303: "That subscription does not exist.", // MandateNotFound
+    304: "You are not the subscriber on this mandate.", // NotSubscriber
+    305: "This subscription is not active.", // MandateNotActive
+    306: "This subscription is not due yet.", // NotDue
+    307: "That plan is no longer accepting subscribers.", // PlanInactive
+    308: "That protocol fee is above the 10% ceiling.", // FeeTooHigh
+    309: "This subscription has reached its charge limit.", // MaxChargesReached
+    310: "That charge limit is not valid.", // InvalidMaxCharges
+    311: "Only the merchant on this subscription can end it.", // NotMerchant
+    313: "Choose a resume date in the future.", // InvalidUntil
+    314: "You cannot refund more than this subscription has paid you.", // RefundExceedsReceived
+    315: "Amount must be greater than zero.", // InvalidAmount
+    316: "You can only change to a plan priced in the same token.", // DifferentToken
+    317: "You can only change to a plan from the same merchant.", // DifferentMerchant
+    330: "This subscription has not been offered to another wallet.", // NoPendingTransfer
+    331: "This subscription was offered to a different wallet.", // NotProposedOwner
+    332: "This subscription already belongs to that wallet.", // SameSubscriber
+    334: "This plan is full. No seats are available.", // PlanFull
+    336: "That plan does not exist.", // PlanNotFound
+    337: "The vault refused the payment. Check the vault balance and try again.", // VaultCallFailed
+    338: "The merchant has paused charging for this plan.", // PlanChargesPaused
+    339: "The protocol is paused. Try again later.", // ProtocolPaused
+    347: "That address cannot be used here.", // InvalidAddress
+    349: "A discount cannot be 100% or more.", // InvalidDiscount
+    350: "This subscription lapsed because its grace period ran out.", // MandatePastDue
+    358: "This plan has a minimum commitment that has not been met yet.", // MinimumCommitmentNotMet
+    359: "The vault does not hold enough to cover the first charge.", // InsufficientBalance
+    360: "This plan does not accept that token.", // TokenNotAccepted
+    372: "This subscription has not started yet.", // NotYetActive
+    373: "This plan is closed to new subscriptions.", // PlanExpired
+    375: "This plan is not open for subscriptions yet.", // PlanNotYetActive
+    376: "This charge would go over the subscription's spending limit.", // SpendLimitExceeded
+    378: "This subscription has an open dispute, so it cannot be charged.", // MandateDisputed
   },
 };
 
 /**
- * Every error variant each contract can raise, keyed by contract and code.
+ * The codes above, by contract: the ones a user of this app can run into. The
+ * test in `test/contract-errors.test.ts` asserts that each exists in the
+ * contract's own error enum and has a sentence.
  *
- * `ERRORS` above is the subset the UI has copy for; this table is the full
- * set from the docs repo's error reference. The test in
- * `test/contract-errors.test.ts` asserts that every entry here has a
- * non-generic message in `ERRORS` (or `CALLEE_ERRORS`), so a new contract
- * error cannot reach a user as "contract error #N".
- *
- * Codes are the `#[contracterror]` discriminants. Variants that carry no
- * user-facing meaning (e.g. an internal invariant) still need a sentence.
+ * Codes are the `#[contracterror]` discriminants. Each contract owns a range
+ * of one hundred, so a code says which contract raised it even when the error
+ * came through a cross-contract call.
  */
-export const CONTRACT_ERROR_CODES: Record<string, readonly number[]> = {
-  plan_registry: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
-  vault: [1, 2, 3, 4, 5],
-  subscription: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11],
-};
+export const CONTRACT_ERROR_CODES: Record<string, readonly number[]> = Object.fromEntries(
+  Object.entries(ERRORS).map(([scope, messages]) => [scope, Object.keys(messages).map(Number)]),
+);
+
+/** The contract that owns an error code, or null when it is in no known range. */
+export function contractErrorScope(code: number): keyof typeof CONTRACT_ERROR_CODES | null {
+  if (code >= 100 && code < 200) return "plan_registry";
+  if (code >= 200 && code < 300) return "vault";
+  if (code >= 300 && code < 400) return "subscription";
+  return null;
+}
 
 /**
  * Exported for tests: the message `decodeContractError` would produce for a
@@ -101,35 +143,22 @@ export function contractErrorMessage(
   return ERRORS[scope]?.[code];
 }
 
-/**
- * Codes raised by a contract that the called method invokes. An error in a
- * cross-contract call reaches the caller with the callee's number, so
- * `charge` failing in the vault reports the vault's #4 (not enough balance),
- * which the subscription table would misread as "not the subscriber". These
- * entries cover the codes a method can only get from its callee.
- */
-export const CALLEE_ERRORS: Record<string, Record<number, string>> = {
+/** Wording for codes that mean something more specific in one method. */
+export const METHOD_ERRORS: Record<string, Record<number, string>> = {
   charge: {
-    4: "The subscriber's vault does not hold enough to cover this charge.",
+    204: "The subscriber's vault does not hold enough to cover this charge.",
+    337: "The subscriber's vault does not hold enough to cover this charge.",
   },
-  subscribe: {
-    3: "That plan does not exist.",
+  subscribe_with_deposit: {
+    337: "The deposit failed. Check that your wallet holds enough and try again.",
   },
   set_max_charges: {
-    8: "The new cap cannot be below the number of charges already made.",
+    310: "The new cap cannot be below the number of charges already made.",
+  },
+  refund: {
+    311: "Only the merchant on this subscription can refund it.",
   },
 };
-
-const REGISTRY_METHODS = new Set([
-  "create_plan",
-  "set_plan_active",
-  "get_plan",
-  "set_profile",
-  "profile",
-  "deactivate_page",
-]);
-
-const VAULT_METHODS = new Set(["deposit", "withdraw", "debit", "balance"]);
 
 /**
  * Exported for tests: a wrong code-to-message mapping shows a user the wrong
@@ -142,18 +171,12 @@ export function decodeContractError(error: unknown, method: string): string {
   const match = /Error\(Contract, #(\d+)\)/.exec(text);
   if (match?.[1]) {
     const code = Number(match[1]);
-    const fromCallee = CALLEE_ERRORS[method]?.[code];
-    if (fromCallee) return fromCallee;
-    const scope = REGISTRY_METHODS.has(method)
-      ? "plan_registry"
-      : VAULT_METHODS.has(method)
-        ? "vault"
-        : "subscription";
-    const known = ERRORS[scope]?.[code];
+    const scope = contractErrorScope(code);
+    const known = METHOD_ERRORS[method]?.[code] ?? (scope && ERRORS[scope]?.[code]);
     if (known) return known;
     // An unmapped variant usually means the contract was updated after this
     // build. The message stays actionable, and the page adds a version notice.
-    observeUnknownContractError(scope, code);
+    observeUnknownContractError(scope ?? "subscription", code);
     return `${method} failed with contract error #${code}.`;
   }
   if (/account not found/i.test(text)) {
@@ -190,16 +213,32 @@ export interface Plan {
   period: bigint;
   active: boolean;
   /**
-   * Free trial in seconds, 0 meaning none — from payflow-contract#9, which has
-   * not shipped. Optional because a contract built before that change decodes
-   * to a map with no `trial` key, and reporting 0 there would claim a trial
-   * does not exist rather than that we cannot tell.
+   * Free trial in seconds, 0 meaning none. The registry stores it beside the
+   * plan, so `payflow.getPlan` adds it. Absent when that read failed, which is
+   * not the same as "no trial".
    */
   trial?: bigint;
-  /** Proposed payflow-contract#26; absent on older deployments. */
+  /** Unix seconds after which the plan takes no new subscribers; 0 is never. */
   available_until?: bigint;
-  /** Proposed payflow-contract#25; 0 means unlimited. */
+  /** Seat limit; 0 means unlimited. */
   max_subscribers?: number;
+}
+
+/** `get_plan` as the registry returns it, before `planFromContract`. */
+export interface ContractPlan extends Omit<Plan, "token" | "trial"> {
+  accepted_tokens: string[];
+}
+
+/**
+ * The app prices a plan in one token, and publishes plans that accept exactly
+ * one, so `token` is the first accepted token.
+ */
+export function planFromContract(raw: ContractPlan, trial?: bigint): Plan {
+  return {
+    ...raw,
+    token: raw.accepted_tokens[0] ?? "",
+    ...(trial === undefined ? {} : { trial }),
+  };
 }
 
 /** Mirrors MAX_PAGE in the contracts: the most ids an index call returns. */
@@ -269,6 +308,44 @@ export interface Mandate {
   pending_subscriber?: string;
 
 
+}
+
+/** The fields of `get_mandate` that `mandateFromContract` derives others from. */
+export interface ContractMandate extends Mandate {
+  paused_until: bigint;
+  keeper_bps: number;
+  referral_bps: number;
+  referrer?: string | null;
+  refunded: bigint;
+  total_spent: bigint;
+}
+
+/**
+ * What the merchant can still refund: what it received for this mandate, less
+ * earlier refunds. Mirrors the contract's integer math (fee first, then the
+ * keeper tip and referral out of the rest). It rounds once, on the total, where
+ * the contract rounds every charge, so it can be a few stroops too low but never
+ * offers more than was received.
+ */
+function refundableAmount(m: ContractMandate): bigint {
+  const bps = 10_000n;
+  const gross = m.total_spent - (m.total_spent * BigInt(m.fee_bps)) / bps;
+  const tip = (gross * BigInt(m.keeper_bps)) / bps;
+  const referral = m.referrer ? (gross * BigInt(m.referral_bps)) / bps : 0n;
+  const left = gross - tip - referral - m.refunded;
+  return left > 0n ? left : 0n;
+}
+
+/** Add the names the app uses to a mandate read from the contract. */
+export function mandateFromContract(raw: ContractMandate): Mandate {
+  return {
+    ...raw,
+    pause_until: raw.paused_until,
+    refundable_amount: refundableAmount(raw),
+    // `discount_charges` counts down as charges settle, so none of what is
+    // left has been used.
+    discount_charges_made: 0,
+  };
 }
 
 /**
@@ -362,6 +439,8 @@ export function mandateRefundableAmount(mandate: unknown): bigint | null {
   const value = (mandate as { refundable_amount?: unknown } | null | undefined)?.refundable_amount;
   if (typeof value === "bigint") return value;
   if (typeof value === "number") return BigInt(value);
+  // List rows carry amounts as decimal strings, as the API sends them.
+  if (typeof value === "string" && /^\d+$/.test(value)) return BigInt(value);
   return null;
 }
 

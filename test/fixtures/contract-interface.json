@@ -1,0 +1,956 @@
+{
+ "plan_registry": {
+  "functions": {
+   "accept_admin": [
+    "address"
+   ],
+   "accept_merchant_owner": [
+    "address",
+    "address",
+    "u32",
+    "u32"
+   ],
+   "accept_plan_owner": [
+    "address",
+    "u64"
+   ],
+   "admin": [],
+   "create_plan": [
+    "address",
+    "vec<address>",
+    "i128",
+    "u64",
+    "string",
+    "string",
+    "u32",
+    "symbol",
+    "string",
+    "u64",
+    "u32",
+    "option<address>",
+    "u32",
+    "option<u32>"
+   ],
+   "create_plan_from_template": [
+    "address",
+    "u64",
+    "address",
+    "i128"
+   ],
+   "create_plan_template": [
+    "string",
+    "string",
+    "u64",
+    "u32"
+   ],
+   "create_plans": [
+    "address",
+    "vec<PlanParams>"
+   ],
+   "deactivate_page": [
+    "address",
+    "u32",
+    "u32"
+   ],
+   "delete_plan": [
+    "address",
+    "u64"
+   ],
+   "estimate_storage_cost": [
+    "StorageOperation"
+   ],
+   "get_plan": [
+    "u64"
+   ],
+   "get_plan_template": [
+    "u64"
+   ],
+   "health": [],
+   "list_plans": [
+    "u64",
+    "u32",
+    "option<string>"
+   ],
+   "list_plans_by_tag": [
+    "string",
+    "u64",
+    "u32"
+   ],
+   "list_plans_by_token": [
+    "address",
+    "u32",
+    "u32"
+   ],
+   "merchant_plan_count": [
+    "address"
+   ],
+   "merchant_plan_listings": [
+    "address",
+    "u32",
+    "u32"
+   ],
+   "merchant_plans": [
+    "address",
+    "u32",
+    "u32"
+   ],
+   "next_plan_id": [],
+   "next_plan_template_id": [],
+   "plan_activated": [
+    "u64"
+   ],
+   "plan_activation_ledger": [
+    "u64"
+   ],
+   "plan_charge_terms": [
+    "u64"
+   ],
+   "plan_charges_paused": [
+    "u64"
+   ],
+   "plan_expired": [
+    "u64"
+   ],
+   "plan_expiry_ledger": [
+    "u64"
+   ],
+   "plan_fee_bps": [
+    "u64"
+   ],
+   "plan_grace_period": [
+    "u64"
+   ],
+   "plan_metadata": [
+    "u64"
+   ],
+   "plan_minimum_commitment": [
+    "u64"
+   ],
+   "plan_paused": [
+    "u64"
+   ],
+   "plan_setup_fee": [
+    "u64"
+   ],
+   "plan_tags": [
+    "u64"
+   ],
+   "plan_tombstone": [
+    "u64"
+   ],
+   "plan_trial_period": [
+    "u64"
+   ],
+   "pre_charge_notice_ledgers": [
+    "u64"
+   ],
+   "profile": [
+    "address"
+   ],
+   "propose_admin": [
+    "address"
+   ],
+   "propose_merchant_owner": [
+    "address",
+    "address"
+   ],
+   "propose_plan_owner": [
+    "address",
+    "u64",
+    "address"
+   ],
+   "set_plan_activation_ledger": [
+    "address",
+    "u64",
+    "option<u32>"
+   ],
+   "set_plan_active": [
+    "address",
+    "u64",
+    "bool"
+   ],
+   "set_plan_categories": [
+    "address",
+    "u64",
+    "vec<string>"
+   ],
+   "set_plan_charges_paused": [
+    "address",
+    "u64",
+    "bool"
+   ],
+   "set_plan_expiry": [
+    "address",
+    "u64",
+    "option<u32>"
+   ],
+   "set_plan_fee_bps": [
+    "address",
+    "u64",
+    "option<u32>"
+   ],
+   "set_plan_grace_period": [
+    "address",
+    "u64",
+    "u64"
+   ],
+   "set_plan_max_subscribers": [
+    "address",
+    "u64",
+    "u32"
+   ],
+   "set_plan_metadata": [
+    "address",
+    "u64",
+    "PlanMetadata"
+   ],
+   "set_plan_minimum_commitment": [
+    "address",
+    "u64",
+    "u32"
+   ],
+   "set_plan_name": [
+    "address",
+    "u64",
+    "string"
+   ],
+   "set_plan_partial_charge": [
+    "address",
+    "u64",
+    "bool"
+   ],
+   "set_plan_paused": [
+    "address",
+    "u64",
+    "bool"
+   ],
+   "set_plan_pre_charge_notice": [
+    "address",
+    "u64",
+    "u32"
+   ],
+   "set_plan_setup_fee": [
+    "address",
+    "u64",
+    "i128"
+   ],
+   "set_plan_tags": [
+    "address",
+    "u64",
+    "vec<string>"
+   ],
+   "set_plan_trial_period": [
+    "address",
+    "u64",
+    "u64"
+   ],
+   "set_profile": [
+    "address",
+    "string",
+    "string"
+   ],
+   "set_subscription_contract": [
+    "address"
+   ],
+   "set_successor": [
+    "address",
+    "u64",
+    "u64"
+   ],
+   "soft_delete_plan": [
+    "address",
+    "u64",
+    "string"
+   ],
+   "token_plan_count": [
+    "address"
+   ],
+   "token_plan_listings": [
+    "address",
+    "u32",
+    "u32"
+   ],
+   "token_plans": [
+    "address",
+    "u32",
+    "u32"
+   ],
+   "upgrade_history": [],
+   "upgrade_wasm": [
+    "bytes_n<32>"
+   ],
+   "version": []
+  },
+  "structs": {
+   "PlanParams": {
+    "accepted_tokens": "vec<address>",
+    "allow_partial_charge": "bool",
+    "amount": "i128",
+    "available_until": "u64",
+    "categories": "vec<string>",
+    "category": "symbol",
+    "description": "string",
+    "fee_bps": "option<u32>",
+    "keeper_bps": "u32",
+    "max_subscribers": "u32",
+    "name": "string",
+    "payout": "option<address>",
+    "period": "u64",
+    "referral_bps": "u32",
+    "retry_window_ledgers": "option<u32>",
+    "setup_fee": "i128",
+    "terms_uri": "string",
+    "trial_period_secs": "u64"
+   }
+  }
+ },
+ "vault": {
+  "functions": {
+   "accept_admin": [
+    "address"
+   ],
+   "admin": [],
+   "allowed_tokens": [],
+   "allowlist_enabled": [],
+   "balance": [
+    "address",
+    "address"
+   ],
+   "balance_snapshot_at": [
+    "address",
+    "address",
+    "u32"
+   ],
+   "balances": [
+    "address",
+    "vec<address>"
+   ],
+   "can_debit": [
+    "address",
+    "address",
+    "u64",
+    "i128"
+   ],
+   "can_deposit": [
+    "address",
+    "address"
+   ],
+   "cancel_recovery": [],
+   "committed_vs_free_balance": [
+    "address",
+    "address"
+   ],
+   "complete_recovery": [],
+   "cooldown_ends_at": [
+    "address",
+    "address"
+   ],
+   "cooldown_ledgers": [],
+   "credit_from_vault": [
+    "address",
+    "address",
+    "address",
+    "i128"
+   ],
+   "debit": [
+    "address",
+    "address",
+    "address",
+    "i128"
+   ],
+   "debit_mandate": [
+    "address",
+    "address",
+    "u64",
+    "address",
+    "i128"
+   ],
+   "debit_multi_mandate": [
+    "address",
+    "address",
+    "u64",
+    "vec<tuple<address,i128>>"
+   ],
+   "debit_split": [
+    "address",
+    "address",
+    "address",
+    "i128",
+    "address",
+    "i128"
+   ],
+   "debit_split_mandate": [
+    "address",
+    "address",
+    "u64",
+    "address",
+    "i128",
+    "address",
+    "i128"
+   ],
+   "debitable": [
+    "address",
+    "address",
+    "u64"
+   ],
+   "deposit": [
+    "address",
+    "address",
+    "i128"
+   ],
+   "deposit_cap": [
+    "address",
+    "address"
+   ],
+   "deposit_for": [
+    "address",
+    "address",
+    "address",
+    "i128"
+   ],
+   "emergency_withdraw": [
+    "address",
+    "address"
+   ],
+   "estimate_storage_cost": [
+    "StorageOperation"
+   ],
+   "get_balance_at": [
+    "address",
+    "address",
+    "u32"
+   ],
+   "health": [],
+   "initiate_recovery": [
+    "vec<address>",
+    "address"
+   ],
+   "large_withdrawal_threshold": [],
+   "low_balance_threshold": [
+    "address",
+    "address"
+   ],
+   "min_balance": [],
+   "operator": [
+    "address"
+   ],
+   "pause": [
+    "address"
+   ],
+   "paused": [],
+   "pending_recovery": [],
+   "propose_admin": [
+    "address"
+   ],
+   "recovery_config": [],
+   "remove_withdrawal_cosigner": [
+    "address"
+   ],
+   "reserve_cap_bps": [],
+   "reserved": [
+    "address",
+    "address",
+    "u64"
+   ],
+   "reserved_total": [
+    "address",
+    "address"
+   ],
+   "set_allowed_tokens": [
+    "address",
+    "vec<address>"
+   ],
+   "set_allowlist_enabled": [
+    "bool"
+   ],
+   "set_deposit_cap": [
+    "address",
+    "address",
+    "i128"
+   ],
+   "set_large_withdrawal_threshold": [
+    "address",
+    "i128"
+   ],
+   "set_low_balance_threshold": [
+    "address",
+    "address",
+    "i128"
+   ],
+   "set_min_balance": [
+    "address",
+    "i128"
+   ],
+   "set_operator": [
+    "address",
+    "option<address>"
+   ],
+   "set_reserve": [
+    "address",
+    "address",
+    "u64",
+    "i128"
+   ],
+   "set_reserves": [
+    "address",
+    "address",
+    "vec<ReserveUpdate>"
+   ],
+   "set_snapshot_interval": [
+    "address",
+    "u32"
+   ],
+   "set_spend_limit": [
+    "address",
+    "address",
+    "i128",
+    "u64"
+   ],
+   "set_subscription": [
+    "address"
+   ],
+   "set_token_allowed": [
+    "address",
+    "bool"
+   ],
+   "set_trusted_vault": [
+    "address",
+    "bool"
+   ],
+   "set_withdrawal_cosigner": [
+    "address",
+    "address"
+   ],
+   "snapshot_interval": [],
+   "spend_limit": [
+    "address",
+    "address"
+   ],
+   "subscription": [],
+   "sweep_dust": [
+    "address",
+    "address",
+    "i128"
+   ],
+   "token_allowed": [
+    "address"
+   ],
+   "top_up_target": [
+    "address",
+    "address",
+    "u64",
+    "i128",
+    "u32"
+   ],
+   "transfer_between_vaults": [
+    "address",
+    "address",
+    "address",
+    "i128"
+   ],
+   "trusted_vault": [
+    "address"
+   ],
+   "unpause": [
+    "address"
+   ],
+   "unreserved_balance": [
+    "address",
+    "address"
+   ],
+   "upgrade_history": [],
+   "upgrade_wasm": [
+    "bytes_n<32>"
+   ],
+   "version": [],
+   "withdraw": [
+    "address",
+    "address",
+    "i128"
+   ],
+   "withdraw_all": [
+    "address",
+    "address"
+   ],
+   "withdraw_to": [
+    "address",
+    "address",
+    "address",
+    "i128"
+   ],
+   "withdrawal_cosigner": [
+    "address"
+   ]
+  }
+ },
+ "subscription": {
+  "functions": {
+   "accept_admin": [
+    "address"
+   ],
+   "accept_mandate_owner": [
+    "address",
+    "u64"
+   ],
+   "activate_fee": [],
+   "admin": [],
+   "attach_discount": [
+    "address",
+    "u64",
+    "u32",
+    "u32"
+   ],
+   "calculate_proration": [
+    "i128",
+    "i128",
+    "u64",
+    "u64",
+    "u64"
+   ],
+   "can_notify_upcoming_charge": [
+    "u64"
+   ],
+   "cancel": [
+    "address",
+    "u64"
+   ],
+   "cancel_deleted_plan_page": [
+    "u64"
+   ],
+   "cancel_page": [
+    "address",
+    "u32",
+    "u32"
+   ],
+   "cancel_plan_mandates": [
+    "u64",
+    "address",
+    "vec<address>",
+    "u64"
+   ],
+   "cancel_with_reason": [
+    "address",
+    "u64",
+    "u32"
+   ],
+   "charge": [
+    "address",
+    "u64"
+   ],
+   "charge_batch": [
+    "address",
+    "vec<u64>"
+   ],
+   "charge_batch_limit": [],
+   "charge_extra": [
+    "address",
+    "u64",
+    "i128"
+   ],
+   "committed_per_period": [
+    "address",
+    "address",
+    "u64"
+   ],
+   "delete_mandate": [
+    "address",
+    "u64"
+   ],
+   "dispute_charge": [
+    "address",
+    "u64"
+   ],
+   "dispute_timeout": [],
+   "due_mandates": [
+    "address",
+    "u32",
+    "u32"
+   ],
+   "end_mandate": [
+    "address",
+    "u64"
+   ],
+   "estimate_storage_cost": [
+    "StorageOperation"
+   ],
+   "estimated_end": [
+    "u64"
+   ],
+   "estimated_end_detail": [
+    "u64"
+   ],
+   "expire_past_due": [
+    "u64"
+   ],
+   "extend_merchant_mandates_ttl": [
+    "address",
+    "u32",
+    "u32"
+   ],
+   "fee_bps": [],
+   "finalize_dispute": [
+    "u64"
+   ],
+   "first_failed_charge": [
+    "u64"
+   ],
+   "flag_failed_charge": [
+    "u64"
+   ],
+   "get_mandate": [
+    "u64"
+   ],
+   "health": [],
+   "is_due": [
+    "u64"
+   ],
+   "is_in_grace_period": [
+    "u64"
+   ],
+   "is_mandate_tombstoned": [
+    "u64"
+   ],
+   "mandate_creation_paused": [],
+   "mandate_dispute": [
+    "u64"
+   ],
+   "mandate_grace_period": [
+    "u64"
+   ],
+   "mandate_info": [
+    "u64"
+   ],
+   "mandate_minimum_commitment": [
+    "u64"
+   ],
+   "mandate_setup_fee": [
+    "u64"
+   ],
+   "mandate_spend_limit": [
+    "u64"
+   ],
+   "mandate_terms": [
+    "u64"
+   ],
+   "mandate_trial_period": [
+    "u64"
+   ],
+   "mark_past_due": [
+    "u64"
+   ],
+   "merchant_mandate_count": [
+    "address"
+   ],
+   "merchant_mandates": [
+    "address",
+    "u32",
+    "u32"
+   ],
+   "min_fee_delay": [],
+   "next_mandate_id": [],
+   "notify_upcoming_charge": [
+    "u64"
+   ],
+   "operator": [],
+   "pause_protocol": [
+    "address"
+   ],
+   "pause_until": [
+    "address",
+    "u64",
+    "u64"
+   ],
+   "pending_fee": [],
+   "pending_usage": [
+    "u64"
+   ],
+   "plan_committed_per_period": [
+    "u64",
+    "address"
+   ],
+   "plan_committed_revenue": [
+    "u64",
+    "address"
+   ],
+   "plan_mandate_count": [
+    "u64"
+   ],
+   "plan_mandates": [
+    "u64",
+    "u32",
+    "u32"
+   ],
+   "plan_registry": [],
+   "plan_subscriber_count": [
+    "u64"
+   ],
+   "propose_admin": [
+    "address"
+   ],
+   "propose_mandate_owner": [
+    "address",
+    "u64",
+    "address",
+    "u32"
+   ],
+   "protocol_paused": [],
+   "quote_charge": [
+    "u64"
+   ],
+   "quote_upgrade": [
+    "u64",
+    "u64"
+   ],
+   "refund": [
+    "address",
+    "u64",
+    "i128"
+   ],
+   "remove_operator": [
+    "address"
+   ],
+   "report_usage": [
+    "address",
+    "u64",
+    "i128"
+   ],
+   "resolve_dispute": [
+    "address",
+    "u64",
+    "i128"
+   ],
+   "set_charge_batch_limit": [
+    "address",
+    "u32"
+   ],
+   "set_dispute_timeout": [
+    "address",
+    "u32"
+   ],
+   "set_extra_charge_cap": [
+    "address",
+    "u64",
+    "i128"
+   ],
+   "set_fee_bps": [
+    "address",
+    "u32",
+    "u64"
+   ],
+   "set_max_charges": [
+    "address",
+    "u64",
+    "u32"
+   ],
+   "set_operator": [
+    "address",
+    "address"
+   ],
+   "set_paused": [
+    "address",
+    "u64",
+    "bool"
+   ],
+   "set_protocol_paused": [
+    "bool"
+   ],
+   "set_seats": [
+    "address",
+    "u64",
+    "u32"
+   ],
+   "set_spend_limit": [
+    "address",
+    "u64",
+    "i128",
+    "u32"
+   ],
+   "simulate_charge": [
+    "address",
+    "u64"
+   ],
+   "subscribe": [
+    "address",
+    "u64",
+    "address",
+    "u32",
+    "i128",
+    "option<address>"
+   ],
+   "subscribe_at": [
+    "address",
+    "u64",
+    "address",
+    "u32",
+    "i128",
+    "u64",
+    "option<u32>",
+    "option<address>"
+   ],
+   "subscribe_batch": [
+    "vec<address>",
+    "u64",
+    "address",
+    "u32",
+    "i128",
+    "option<address>"
+   ],
+   "subscribe_with_deposit": [
+    "address",
+    "u64",
+    "address",
+    "u32",
+    "i128",
+    "i128",
+    "option<address>"
+   ],
+   "subscribe_with_id": [
+    "address",
+    "u64",
+    "address",
+    "u64",
+    "u32",
+    "i128",
+    "option<address>"
+   ],
+   "subscriber_mandate_count": [
+    "address"
+   ],
+   "subscriber_mandate_summaries": [
+    "address",
+    "u32",
+    "u32"
+   ],
+   "subscriber_mandates": [
+    "address",
+    "u32",
+    "u32"
+   ],
+   "transfer_mandate": [
+    "address",
+    "address",
+    "u64",
+    "u32"
+   ],
+   "unpause_protocol": [
+    "address"
+   ],
+   "upgrade": [
+    "address",
+    "u64",
+    "u64"
+   ],
+   "upgrade_history": [],
+   "upgrade_mandate": [
+    "address",
+    "u64",
+    "u64"
+   ],
+   "upgrade_wasm": [
+    "bytes_n<32>"
+   ],
+   "vault": [],
+   "version": []
+  }
+ }
+}

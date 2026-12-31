@@ -90,12 +90,13 @@ function plan(id: bigint): xdr.ScVal {
     id: u64(id),
     merchant: addr(READ_SOURCE),
     name: str("Coffee subscription"),
-    token: addr(XLM_SAC),
+    accepted_tokens: xdr.ScVal.scvVec([addr(XLM_SAC)]),
     // 1 XLM, bigint stroops — money never goes through a float.
     amount: i128(10_000_000n),
     period: u64(2_592_000n), // 30 days
     active: xdr.ScVal.scvBool(true),
-    trial: u64(0n),
+    keeper_bps: u32(0),
+    max_subscribers: u32(0),
   });
 }
 
@@ -114,6 +115,11 @@ function mandate(id: bigint): xdr.ScVal {
     charges_made: u32(0),
     max_charges: u32(0),
     fee_bps: u32(1000),
+    keeper_bps: u32(0),
+    referral_bps: u32(0),
+    paused_until: u64(0n),
+    refunded: i128(0n),
+    total_spent: i128(0n),
     status: xdr.ScVal.scvVec([xdr.ScVal.scvSymbol("Active")]),
   });
 }
@@ -122,6 +128,7 @@ function mandate(id: bigint): xdr.ScVal {
 const FIXTURES: Record<string, (args: xdr.ScVal[]) => xdr.ScVal> = {
   // plan registry
   get_plan: ([id]) => plan(scValToNative(id ?? u64(1n)) as bigint),
+  plan_trial_period: () => u64(0n),
   next_plan_id: () => u64(3n),
   merchant_plan_count: () => u32(0),
   merchant_plans: () => xdr.ScVal.scvVec([]),

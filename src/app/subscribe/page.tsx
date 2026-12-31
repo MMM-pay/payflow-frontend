@@ -584,6 +584,7 @@ function SubscribeInner() {
           return signXdr(xdr, description);
         },
         plan.id,
+        latest.token || config.contracts.token,
         limit,
         referralParam ?? undefined,
       );

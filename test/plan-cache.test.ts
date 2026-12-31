@@ -17,6 +17,7 @@ const rpcCalls = vi.hoisted(() => ({
   simulate: 0,
   send: 0,
   nextPlanId: 0,
+  trial: 0n,
   plans: new Map<string, Record<string, unknown>>(),
 }));
 
@@ -82,6 +83,12 @@ vi.mock("@stellar/stellar-sdk", async (importOriginal) => {
         if (!plan) throw new Error(`no plan ${id} in the fake contract`);
         return { result: { retval: actual.nativeToScVal(plan) } };
       }
+      if (method === "plan_trial_period") {
+        return { result: { retval: actual.nativeToScVal(rpcCalls.trial, { type: "u64" }) } };
+      }
+      if (method === "plan_trial_period") {
+        return { result: { retval: actual.nativeToScVal(rpcCalls.trial, { type: "u64" }) } };
+      }
       throw new Error(`the fake contract has no method ${method}`);
     }
 
@@ -129,12 +136,15 @@ vi.mock("@/lib/config", () => ({
   },
 }));
 
+/** `get_plan` and `plan_trial_period`: the trial is stored beside the plan. */
+const READS_PER_PLAN = 2;
+
 function planRecord(over: Record<string, unknown> = {}) {
   return {
     id: 1n,
     merchant: MERCHANT,
     name: "Pro Monthly",
-    token: SAC_ADDRESS,
+    accepted_tokens: [SAC_ADDRESS],
     amount: 10_000_000n,
     period: 2_592_000n,
     active: true,
@@ -155,6 +165,7 @@ beforeEach(async () => {
   rpcCalls.simulate = 0;
   rpcCalls.send = 0;
   rpcCalls.nextPlanId = 0;
+  rpcCalls.trial = 0n;
   rpcCalls.plans.clear();
   const { clearPlanCache } = await import("@/lib/payflow");
   clearPlanCache();
@@ -170,9 +181,9 @@ describe("get_plan caching", () => {
 
     expect(second).toEqual(first);
     expect(first.amount).toBe(10_000_000n);
-    // One get_plan simulation, not two.
-    expect(rpcCalls.simulate).toBe(1);
-    expect(rpcCalls.getAccount).toBe(1);
+    // One read of the plan and one of its trial, not two of each.
+    expect(rpcCalls.simulate).toBe(READS_PER_PLAN);
+    expect(rpcCalls.getAccount).toBe(READS_PER_PLAN);
   });
 
   it("caches each plan separately", async () => {
@@ -184,7 +195,7 @@ describe("get_plan caching", () => {
     await payflow.getPlan(SOURCE, 1);
     await payflow.getPlan(SOURCE, 2);
 
-    expect(rpcCalls.simulate).toBe(2);
+    expect(rpcCalls.simulate).toBe(2 * READS_PER_PLAN);
   });
 
   it("re-reads the active flag once the short TTL expires", async () => {
@@ -193,41 +204,34 @@ describe("get_plan caching", () => {
     const now = vi.spyOn(Date, "now").mockReturnValue(1_000);
 
     await payflow.getPlan(SOURCE, 1);
-    expect(rpcCalls.simulate).toBe(1);
+    expect(rpcCalls.simulate).toBe(READS_PER_PLAN);
 
     // Still inside the window: the merchant may not have changed it yet.
     now.mockReturnValue(1_000 + PLAN_ACTIVE_TTL_MS - 1);
     await payflow.getPlan(SOURCE, 1);
-    expect(rpcCalls.simulate).toBe(1);
+    expect(rpcCalls.simulate).toBe(READS_PER_PLAN);
 
     // At the window's end the flag is no longer trusted, so one re-read
     // replaces the whole record.
     now.mockReturnValue(1_000 + PLAN_ACTIVE_TTL_MS);
     const refreshed = await payflow.getPlan(SOURCE, 1);
-    expect(rpcCalls.simulate).toBe(2);
+    expect(rpcCalls.simulate).toBe(2 * READS_PER_PLAN);
     expect(refreshed.active).toBe(true);
 
     now.mockRestore();
   });
 
-  it("does not invent a trial for a contract that has no trial field", async () => {
-    // The deployed Plan predates payflow-contract#9 and decodes to a map with
-    // no `trial` key. Rebuilding the record from the cache must keep that key
-    // absent rather than turning it into 0, which would claim "no trial" when
-    // the source simply cannot say.
+  it("keeps the trial with the cached plan", async () => {
     seedPlans(1);
+    rpcCalls.trial = 604_800n;
     const { payflow } = await import("@/lib/payflow");
 
-    const first = await payflow.getPlan(SOURCE, 1);
-    const second = await payflow.getPlan(SOURCE, 1);
-
-    expect("trial" in first).toBe(false);
-    expect("trial" in second).toBe(false);
-    expect(second.active).toBe(true);
+    expect((await payflow.getPlan(SOURCE, 1)).trial).toBe(604_800n);
+    expect((await payflow.getPlan(SOURCE, 1)).trial).toBe(604_800n);
   });
 
   it("does not expire the immutable fields into a second read", async () => {
-    // The TTL re-read is a single get_plan: the price, name and token come
+    // The TTL re-read is the same pair of calls: the price, name and token come
     // back with the flag, so caching them costs nothing extra.
     seedPlans(1);
     const { PLAN_ACTIVE_TTL_MS, payflow } = await import("@/lib/payflow");
@@ -237,7 +241,7 @@ describe("get_plan caching", () => {
     now.mockReturnValue(PLAN_ACTIVE_TTL_MS);
     await payflow.getPlan(SOURCE, 1);
 
-    expect(rpcCalls.simulate).toBe(2);
+    expect(rpcCalls.simulate).toBe(2 * READS_PER_PLAN);
     now.mockRestore();
   });
 });
@@ -261,7 +265,7 @@ describe("cache after the merchant's own change", () => {
 
     const after = await payflow.getPlan(SOURCE, 1);
     expect(after.active).toBe(false);
-    expect(rpcCalls.simulate).toBe(2); // one read before, one re-read after
+    expect(rpcCalls.simulate).toBe(2 * READS_PER_PLAN); // one read before, one re-read after
   });
 
   it("leaves the cache alone when the write fails", async () => {
@@ -281,7 +285,7 @@ describe("cache after the merchant's own change", () => {
       SIGNATURE_CANCELLED_MESSAGE,
     );
     expect((await payflow.getPlan(SOURCE, 1)).active).toBe(true);
-    expect(rpcCalls.simulate).toBe(1);
+    expect(rpcCalls.simulate).toBe(READS_PER_PLAN);
   });
 });
 
@@ -297,7 +301,7 @@ describe("chain fallback RPC cost", () => {
     const firstSimulations = rpcCalls.simulate;
     const firstAccounts = rpcCalls.getAccount;
     expect(first.map((p) => p.id)).toEqual([3, 2, 1]);
-    expect(firstSimulations).toBe(4); // next_plan_id + one get_plan per plan
+    expect(firstSimulations).toBe(1 + 3 * READS_PER_PLAN); // next_plan_id + the plans
 
     const second = await chainPlans(SOURCE);
 
@@ -310,7 +314,7 @@ describe("chain fallback RPC cost", () => {
 
   it("costs 2 RPC calls on a second visit at the 4- and 24-plan sizes", async () => {
     // The numbers in the changelog: every read costs a getAccount and a
-    // simulate, so a visit is 2 * (1 + plans) RPC calls and a repeat visit
+    // simulate, so a visit is 2 * (1 + 2 * plans) RPC calls and a repeat visit
     // inside the TTL is just next_plan_id (2 calls).
     const { clearPlanCache } = await import("@/lib/payflow");
     const { chainPlans } = await import("@/lib/chain");
@@ -323,11 +327,11 @@ describe("chain fallback RPC cost", () => {
       rpcCalls.simulate = 0;
 
       await chainPlans(SOURCE);
-      expect(calls()).toBe(2 * (1 + count));
+      expect(calls()).toBe(2 * (1 + count * READS_PER_PLAN));
 
       await chainPlans(SOURCE);
-      expect(calls()).toBe(2 * (1 + count) + 2);
-      expect(rpcCalls.simulate).toBe(count + 2);
+      expect(calls()).toBe(2 * (1 + count * READS_PER_PLAN) + 2);
+      expect(rpcCalls.simulate).toBe(count * READS_PER_PLAN + 2);
     }
   });
 

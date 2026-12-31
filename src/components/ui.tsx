@@ -1,5 +1,6 @@
 "use client";
 
+import { isTopDialog, pushDialog } from "@/lib/dialog-stack";
 import { useI18n } from "@/i18n/provider";
 
 import { useEffect, useId, useRef, useState } from "react";
@@ -822,12 +823,16 @@ export function Dialog({
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
 
+    // Before focus moves, so a dialog underneath does not pull it back.
+    const removeFromStack = pushDialog(root);
+
     // Focus the panel rather than its first control, so a reader hears the
     // title before any button — and so a dialog that only shows text still
     // has somewhere for focus to go.
     root.focus();
 
     function onKeyDown(event: KeyboardEvent) {
+      if (!isTopDialog(root)) return;
       if (event.key === "Escape") {
         event.preventDefault();
         onCloseRef.current();
@@ -864,6 +869,7 @@ export function Dialog({
     // background control is clicked or takes it on its own, so pull it back
     // whenever it lands outside the panel.
     function onFocusIn(event: FocusEvent) {
+      if (!isTopDialog(root)) return;
       if (event.target instanceof Node && root.contains(event.target)) return;
       root.focus();
     }
@@ -873,6 +879,7 @@ export function Dialog({
     return () => {
       document.removeEventListener("keydown", onKeyDown);
       document.removeEventListener("focusin", onFocusIn);
+      removeFromStack();
       document.body.style.overflow = previousOverflow;
       // Hand focus back to the control that opened the dialog, otherwise a
       // keyboard user dismissing it is dropped at the top of the document.

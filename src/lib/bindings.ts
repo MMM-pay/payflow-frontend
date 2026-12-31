@@ -26,6 +26,17 @@ export const arg = {
   i128: (v: bigint): xdr.ScVal => nativeToScVal(v, { type: "i128" }),
   bool: (v: boolean): xdr.ScVal => nativeToScVal(v, { type: "bool" }),
   string: (v: string): xdr.ScVal => nativeToScVal(v, { type: "string" }),
+  symbol: (v: string): xdr.ScVal => nativeToScVal(v, { type: "symbol" }),
+  vec: (items: xdr.ScVal[]): xdr.ScVal => xdr.ScVal.scvVec(items),
+  /** A contract struct: a map whose keys are symbols in sorted order. */
+  struct: (fields: Record<string, xdr.ScVal>): xdr.ScVal =>
+    xdr.ScVal.scvMap(
+      Object.keys(fields)
+        .sort()
+        .map((key) => new xdr.ScMapEntry({ key: xdr.ScVal.scvSymbol(key), val: fields[key]! })),
+    ),
+  /** `Option<T>`: the value itself, or void for `None`. */
+  option: (v: xdr.ScVal | null | undefined): xdr.ScVal => v ?? xdr.ScVal.scvVoid(),
 };
 
 export type ContractScope = "plan_registry" | "vault" | "subscription";
@@ -35,12 +46,17 @@ export interface CreatePlanParams {
   amount: bigint;
   period: number;
   name: string;
+  /** Free trial in seconds; 0 or absent means none. */
   trial?: number;
 }
 
 export interface SchedulePlanParams extends CreatePlanParams {
+  /** Unix seconds at which the plan starts accepting subscribers. */
   activate_at: bigint;
 }
+
+/** Category recorded for plans published from this app. */
+const PLAN_CATEGORY = "general";
 
 interface ReadMethod<A extends readonly unknown[], T> {
   readonly kind: "read";
@@ -146,39 +162,51 @@ export const planRegistryMethods = {
     "plan_registry",
     (planId) => [arg.u64(planId)],
   ),
+  /**
+   * Publish one plan. This goes through the registry's batch entry point,
+   * `create_plans`, because it is the only one that takes the trial length, so
+   * a plan with a trial is published complete, with one signature.
+   */
   createPlan: writeMethod<[params: CreatePlanParams]>(
-    "create_plan",
+    "create_plans",
     "plan_registry",
     (source, params) => [
       arg.address(source),
-      arg.address(params.token),
-      arg.i128(params.amount),
-      arg.u64(params.period),
-      arg.string(params.name),
-      // `trial` is appended only when the caller supplies one. The deployed
-      // contract predates payflow-contract#9 and takes five arguments; adding
-      // a sixth would make every publish fail. Callers pass it only after
-      // `supportsTrials` confirms the contract answers with the field.
-      ...(params.trial === undefined ? [] : [arg.u64(params.trial)]),
+      arg.vec([
+        arg.struct({
+          accepted_tokens: arg.vec([arg.address(params.token)]),
+          allow_partial_charge: arg.bool(false),
+          amount: arg.i128(params.amount),
+          available_until: arg.u64(0),
+          categories: arg.vec([]),
+          category: arg.symbol(PLAN_CATEGORY),
+          description: arg.string(""),
+          fee_bps: arg.option(null),
+          keeper_bps: arg.u32(0),
+          max_subscribers: arg.u32(0),
+          name: arg.string(params.name),
+          payout: arg.option(null),
+          period: arg.u64(params.period),
+          referral_bps: arg.u32(0),
+          retry_window_ledgers: arg.option(null),
+          setup_fee: arg.i128(0n),
+          terms_uri: arg.string(""),
+          trial_period_secs: arg.u64(params.trial ?? 0),
+        }),
+      ]),
     ],
   ),
-  /**
-   * Proposed payflow-contract#24. Creates a plan that becomes active at the
-   * given unix-seconds timestamp rather than immediately. Only call when the
-   * deployed registry carries the method.
-   */
-  schedulePlan: writeMethod<[params: SchedulePlanParams]>(
-    "schedule_plan",
+  /** Free trial of a plan in seconds. Kept beside the plan, not inside it. */
+  planTrialPeriod: readMethod<[planId: number | bigint], bigint>(
+    "plan_trial_period",
     "plan_registry",
-    (source, params) => [
-      arg.address(source),
-      arg.address(params.token),
-      arg.i128(params.amount),
-      arg.u64(params.period),
-      arg.string(params.name),
-      arg.u64(params.activate_at),
-      ...(params.trial === undefined ? [] : [arg.u64(params.trial)]),
-    ],
+    (planId) => [arg.u64(planId)],
+  ),
+  /** The ledger from which a plan accepts subscribers. */
+  setPlanActivationLedger: writeMethod<[planId: number | bigint, ledger: number]>(
+    "set_plan_activation_ledger",
+    "plan_registry",
+    (source, planId, ledger) => [arg.address(source), arg.u64(planId), arg.u32(ledger)],
   ),
   setPlanActive: writeMethod<[planId: number | bigint, active: boolean]>(
     "set_plan_active",
@@ -217,10 +245,7 @@ export const planRegistryMethods = {
     "plan_registry",
     () => [],
   ),
-  /**
-   * Proposed payflow-contract#16. Only call when `supportsPlanRename` confirms
-   * the deployed registry carries the method.
-   */
+  /** Rename a plan. Open mandates keep the name they were opened with. */
   setPlanName: writeMethod<[planId: number | bigint, name: string]>(
     "set_plan_name",
     "plan_registry",
@@ -230,20 +255,11 @@ export const planRegistryMethods = {
       arg.string(name),
     ],
   ),
-  /**
-   * Paged plan ids, oldest first. The registry limits one call to `MAX_PAGE`
-   * ids.
-   */
-  listPlans: readMethod<[start: number | bigint], bigint[]>(
-    "list_plans",
-    "plan_registry",
-    (start) => [arg.u64(start)],
-  ),
-  /** The merchant's own profile, or the registry's ProfileNotFound error (#8). */
-  getProfile: readMethod<[], { name?: unknown; url?: unknown }>(
+  /** A merchant profile, or the registry error ProfileNotFound (#108). */
+  getProfile: readMethod<[merchant: string], { name?: unknown; url?: unknown }>(
     "profile",
     "plan_registry",
-    () => [],
+    (merchant) => [arg.address(merchant)],
   ),
   setProfile: writeMethod<[name: string, url: string]>(
     "set_profile",
@@ -281,21 +297,15 @@ export const vaultMethods = {
     ],
   ),
   /**
-   * Sponsor another account's vault: the caller's tokens are credited to the
-   * recipient's vault balance, and only the recipient can withdraw.
-   *
-   * Built against the interface proposed in payflow-contract#29:
-   * `deposit_for(recipient: Address, token: Address, amount: i128)`. The
-   * caller is the transaction's source account and is not passed as an
-   * argument — it authorizes the payment by signing the transaction.
-   *
-   * Only call this when `vaultSupportsDepositFor` confirms the deployed
-   * contract carries the method.
+   * Fund another account's vault. The contract only accepts this from the
+   * operator the subscriber has designated with `set_operator`; anyone else
+   * gets NotOperator (#228), so check `vaultSupportsDepositFor` first.
    */
   depositFor: writeMethod<[recipient: string, token: string, amount: bigint]>(
     "deposit_for",
     "vault",
-    (_source, recipient, token, amount) => [
+    (source, recipient, token, amount) => [
+      arg.address(source),
       arg.address(recipient),
       arg.address(token),
       arg.i128(amount),
@@ -304,8 +314,7 @@ export const vaultMethods = {
 };
 
 export const subscriptionMethods = {
-  // Proposed read interface for #25's open-mandate counter. Callers must
-  // tolerate missing support until the contract ships this getter.
+  // Open mandates on a plan, for its seat limit.
   planSubscriberCount: readMethod<[planId: number | bigint], number>(
     "plan_subscriber_count",
     "subscription",
@@ -356,36 +365,35 @@ export const subscriptionMethods = {
     (mandateId) => [arg.u64(mandateId)],
   ),
   /**
-   * Proposed payflow-contract#28. Returns null when the deployed contract
-   * predates `get_spend_limit`; the caller hides the control in that case.
+   * Open a mandate on a plan, paying in `token`. `maxCharges` 0 keeps it
+   * open-ended. The app does not offer the contract's separate total-spend
+   * cap, so `max_total` is 0 (none).
    */
-  getSpendLimit: readMethod<[mandateId: number | bigint], number | null>(
-    "get_spend_limit",
+  subscribe: writeMethod<
+    [planId: number | bigint, token: string, maxCharges: number, referrer?: string]
+  >("subscribe", "subscription", (source, planId, token, maxCharges, referrer) => [
+    arg.address(source),
+    arg.u64(planId),
+    arg.address(token),
+    arg.u32(maxCharges),
+    arg.i128(0n),
+    arg.option(referrer ? arg.address(referrer) : null),
+  ]),
+  /** Fund the vault and open the mandate in one transaction, one signature. */
+  subscribeWithDeposit: writeMethod<
+    [planId: number | bigint, token: string, maxCharges: number, deposit: bigint, referrer?: string]
+  >(
+    "subscribe_with_deposit",
     "subscription",
-    (mandateId) => [arg.u64(mandateId)],
-  ),
-  /**
-   * `max_charges` is settled with `set_max_charges` after subscribing, so the
-   * argument is part of the call signature but not of the contract call.
-   * `referrer` is optional: when provided it is forwarded as the referrer
-   * address to `create_mandate`; silently omitted when the plan has no
-   * referral scheme or the contract does not support it.
-   */
-  subscribe: writeMethod<[planId: number | bigint, maxCharges: number, referrer?: string]>(
-    "subscribe",
-    "subscription",
-    // The contract's `subscribe(subscriber, plan_id, max_charges)` takes three
-    // arguments; omitting `max_charges` makes the Wasm VM reject the call with
-    // MismatchingParameterLen. 0 keeps the mandate open-ended.
-    (source, planId, maxCharges, referrer) => {
-      const args: xdr.ScVal[] = [
-        arg.address(source),
-        arg.u64(planId),
-        arg.u32(maxCharges),
-      ];
-      if (referrer) args.push(arg.address(referrer));
-      return args;
-    },
+    (source, planId, token, maxCharges, deposit, referrer) => [
+      arg.address(source),
+      arg.u64(planId),
+      arg.address(token),
+      arg.u32(maxCharges),
+      arg.i128(0n),
+      arg.i128(deposit),
+      arg.option(referrer ? arg.address(referrer) : null),
+    ],
   ),
   cancel: writeMethod<[mandateId: number | bigint]>(
     "cancel",
@@ -393,7 +401,7 @@ export const subscriptionMethods = {
     (source, mandateId) => [arg.address(source), arg.u64(mandateId)],
   ),
   /**
-   * `Subscription::upgrade(subscriber, mandate_id, new_plan_id)`: moves an open
+   * `upgrade(subscriber, mandate_id, new_plan_id)`: moves an open
    * mandate onto another plan of the same merchant and token. The contract
    * collects the prorated difference for the rest of the current cycle and
    * leaves `next_charge` unchanged (payflow-contract docs/plan-changes.md).
@@ -407,19 +415,9 @@ export const subscriptionMethods = {
       arg.u64(newPlanId),
     ],
   ),
-  pause: writeMethod<[mandateId: number | bigint]>(
-    "pause",
-    "subscription",
-    (source, mandateId) => [arg.address(source), arg.u64(mandateId)],
-  ),
-  resume: writeMethod<[mandateId: number | bigint]>(
-    "resume",
-    "subscription",
-    (source, mandateId) => [arg.address(source), arg.u64(mandateId)],
-  ),
   /**
-   * Proposed payflow-contract#28. The contract rejects a cap below
-   * `charges_made`, so callers validate before submitting.
+   * Change the charge cap. The contract rejects one below `charges_made`, so
+   * callers validate before submitting.
    */
   setMaxCharges: writeMethod<[mandateId: number | bigint, maxCharges: number | bigint]>(
     "set_max_charges",
@@ -430,24 +428,6 @@ export const subscriptionMethods = {
       arg.u32(Number(maxCharges)),
     ],
   ),
-  /**
-   * Paged mandate ids, oldest first. The subscription contract limits one call
-   * to `MAX_PAGE` ids.
-   */
-  listMandatesBySubscriber: readMethod<
-    [subscriber: string, start: number | bigint],
-    bigint[]
-  >("list_mandates_by_subscriber", "subscription", (subscriber, start) => [
-    arg.address(subscriber),
-    arg.u64(start),
-  ]),
-  listMandatesByMerchant: readMethod<
-    [merchant: string, start: number | bigint],
-    bigint[]
-  >("list_mandates_by_merchant", "subscription", (merchant, start) => [
-    arg.address(merchant),
-    arg.u64(start),
-  ]),
   /** Merchant side: permanently stop billing one of the merchant's mandates. */
   endMandate: writeMethod<[mandateId: number | bigint]>(
     "end_mandate",
@@ -462,12 +442,7 @@ export const subscriptionMethods = {
     // version. Omitting it fails on-chain with Error(WasmVm, UnexpectedSize).
     (source, mandateId, paused) => [arg.address(source), arg.u64(mandateId), arg.bool(paused)],
   ),
-  /**
-   * Subscriber side: pause billing until a point in time, from the interface
-   * proposed in payflow-contract#41. Only callable against a contract that
-   * carries `pause_until` — see `mandatePauseUntil`, which is how the UI
-   * decides whether to offer this at all.
-   */
+  /** Subscriber side: pause billing until a point in time. */
   pauseUntil: writeMethod<[mandateId: number | bigint, untilUnixSeconds: number]>(
     "pause_until",
     "subscription",
@@ -478,33 +453,29 @@ export const subscriptionMethods = {
     ],
   ),
   /**
-   * Merchant side: attach a discount to one of the merchant's mandates.
-   *
-   * Built against the interface proposed in payflow-contract#37: the
-   * discount is a rate in basis points and covers a number of charges. The
-   * contract charges the discounted amount for those charges and the full
-   * price afterwards; a discount can only lower the price.
+   * Merchant side: discount the next `discountCharges` charges of a mandate by
+   * a rate in basis points. A discount can only lower the price.
    */
   setDiscount: writeMethod<
     [mandateId: number | bigint, discountBps: number, discountCharges: number]
-  >("set_discount", "subscription", (_source, mandateId, discountBps, discountCharges) => [
+  >("attach_discount", "subscription", (source, mandateId, discountBps, discountCharges) => [
+    arg.address(source),
     arg.u64(mandateId),
     arg.u32(discountBps),
     arg.u32(discountCharges),
   ]),
-  /** Permissionless: anyone may settle a due mandate. */
+  /**
+   * Permissionless: anyone may settle a due mandate. The caller signs only to
+   * receive the plan's keeper tip, if it has one.
+   */
   charge: writeMethod<[mandateId: number | bigint]>(
     "charge",
     "subscription",
-    (_source, mandateId) => [arg.u64(mandateId)],
+    (source, mandateId) => [arg.address(source), arg.u64(mandateId)],
   ),
   /**
-   * Merchant side: issue a refund on one of the merchant's mandates.
-   *
-   * Built against the interface proposed in payflow-contract#36: the refund
-   * is linked to a mandate and specifies the amount to return to the
-   * subscriber. The amount is capped at what the merchant received (net of
-   * fees) for that mandate.
+   * Merchant side: return money to the subscriber from the merchant's wallet.
+   * Capped by the contract at what the merchant received for this mandate.
    */
   refund: writeMethod<[mandateId: number | bigint, amount: bigint]>(
     "refund",
@@ -516,32 +487,24 @@ export const subscriptionMethods = {
     ],
   ),
   /**
-   * Subscriber side: propose moving this mandate to a new wallet.
-   *
-   * Built against the interface proposed in payflow-contract#68:
-   * `transfer_mandate(subscriber: Address, mandate_id: u64, new_subscriber:
-   * Address)`. Only call this when `mandateSupportsTransfer` confirms the
-   * deployed contract carries the field.
+   * Subscriber side: offer this mandate to another wallet, which must accept.
+   * `position` is where the mandate sits in the caller's `subscriber_mandates`.
    */
-  transferMandate: writeMethod<[mandateId: number | bigint, newSubscriber: string]>(
-    "transfer_mandate",
+  transferMandate: writeMethod<
+    [mandateId: number | bigint, newSubscriber: string, position: number]
+  >(
+    "propose_mandate_owner",
     "subscription",
-    (source, mandateId, newSubscriber) => [
+    (source, mandateId, newSubscriber, position) => [
       arg.address(source),
       arg.u64(mandateId),
       arg.address(newSubscriber),
+      arg.u32(position),
     ],
   ),
-  /**
-   * New wallet side: accept a pending transfer of a mandate to the caller.
-   *
-   * Built against the interface proposed in payflow-contract#68:
-   * `accept_mandate_transfer(new_subscriber: Address, mandate_id: u64)`. The
-   * contract only accepts when the mandate's `pending_subscriber` matches the
-   * caller.
-   */
+  /** New wallet side: accept a mandate that was offered to the caller. */
   acceptMandateTransfer: writeMethod<[mandateId: number | bigint]>(
-    "accept_mandate_transfer",
+    "accept_mandate_owner",
     "subscription",
     (source, mandateId) => [arg.address(source), arg.u64(mandateId)],
   ),

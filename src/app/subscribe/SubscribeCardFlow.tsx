@@ -151,11 +151,15 @@ export function SubscribeCardFlow({
         throw new Error(tr("Wallet changed. Check your wallet and try again."));
       }
 
-      const tx = await payflow.subscribe(
+      // One signature funds the vault and opens the mandate; if either part
+      // fails, neither happens.
+      const tx = await payflow.subscribeWithDeposit(
         address,
         progress.trackSigner(signXdr),
         plan.id,
-        Number(depositAmount),
+        latest.token || config.contracts.token,
+        chargeLimitCheck.limit,
+        depositAmount,
       );
       progress.succeed();
       setDone(tx);
