@@ -308,7 +308,7 @@ async function handleRpc(
       if (call.method === "subscribe" && options.subscribe === "contract-error") {
         return reply({
           ...SIMULATION_BASE,
-          error: "HostError: Error(Contract, #3)",
+          error: "HostError: Error(Contract, #336)",
         });
       }
       return reply({
