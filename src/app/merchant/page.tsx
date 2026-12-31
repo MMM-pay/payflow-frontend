@@ -1032,7 +1032,6 @@ export default function MerchantPage() {
   const [confirmEnd, setConfirmEnd] = useState<number | null>(null);
   // Pausing is reversible, so the Pause button asks for a second click
   // when the merchant is pausing (not resuming).
-  const [confirmPause, setConfirmPause] = useState<number | null>(null);
   // Deactivating a plan asks for confirmation and displays open mandate impact.
   const [confirmDeactivate, setConfirmDeactivate] = useState<number | null>(null);
   // Bulk deactivation of all active plans: confirmation dialog with progress.
@@ -1258,7 +1257,9 @@ export default function MerchantPage() {
   const priceError = priceCheck.ok ? null : priceCheck.message;
   const showPriceError = priceError !== null && (priceTouched || price.trim() !== "");
   const split = priceCheck.ok ? feeSplit(priceCheck.stroops, feeBps ?? 0) : null;
-  const trialSupported = (plans ?? []).some(supportsTrials);
+  // Records that do not carry a trial mean the source cannot say; a merchant
+  // with no plans yet has no such records, and can set one.
+  const trialSupported = plans !== null && (plans.length === 0 || plans.some(supportsTrials));
   // One check covers both halves of the picker: presets go through the same
   // contract rules as a custom value, so nothing reaches `create_plan` that
   // the chain would reject — and a custom period can never be published while
@@ -2066,7 +2067,7 @@ export default function MerchantPage() {
         )}
 
       <ProfilePanel
-        key={address}
+        key={`profile:${address}`}
         address={address}
         signXdr={signXdr}
         profile={profile}
@@ -2082,7 +2083,7 @@ export default function MerchantPage() {
       </Panel>
 
       <MerchantChurnPanel
-        key={address}
+        key={`churn:${address}`}
         merchant={address}
         apiConfigured={api.isConfigured()}
       />
@@ -3386,48 +3387,6 @@ export default function MerchantPage() {
                           >
                             {discountFor === m.id ?tr("Close") :tr("Discount")}
                           </button>
-                        )}
-                        {pauseSupport && endable(m) && (
-                          <>
-                            {confirmPause === m.id ? (
-                              <>
-                                <button
-                                  type="button"
-                                  className="btn-ghost"
-                                  disabled={busy !== null}
-                                  onClick={() => setConfirmPause(null)}
-                                >{tr("Keep")}</button>
-                                <button
-                                  type="button"
-                                  className={m.status === "Active" ? "btn-primary" : "btn-ghost"}
-                                  disabled={busy !== null || networkMismatch}
-                                  onClick={() =>
-                                    void run(`pause-${m.id}`, () =>
-                                      payflow.setPaused(address, signXdr, m.id, m.status === "Active"),
-                                    ).then(() => setConfirmPause(null))
-                                  }
-                                >
-                                  {busy === `pause-${m.id}`
-                                    ? m.status === "Active"
-                                      ?tr("Pausing…")
-                                      :tr("Resuming…")
-                                    : m.status === "Active"
-                                      ?tr("Confirm: pause")
-                                      :tr("Confirm: resume")}
-                                </button>
-                              </>
-                            ) : (
-                              <button
-                                type="button"
-                                className={m.status === "Active" ? "btn-primary" : "btn-ghost"}
-                                disabled={busy !== null || networkMismatch}
-                                onClick={() => setConfirmPause(m.id)}
-                                aria-label={m.status === "Active" ?tr("Pause subscription #{0}", { "0": m.id }) :tr("Resume subscription #{0}", { "0": m.id })}
-                              >
-                                {m.status === "Active" ?tr("Pause") :tr("Resume")}
-                              </button>
-                            )}
-                          </>
                         )}
                         {refundSupport && endable(m) && (
                           <button

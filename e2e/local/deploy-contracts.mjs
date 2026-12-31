@@ -17,7 +17,7 @@
  *   E2E_RPC_URL            default http://127.0.0.1:8000/soroban/rpc
  *   E2E_FRIENDBOT_URL      default http://127.0.0.1:8000/friendbot
  *   E2E_NETWORK_PASSPHRASE default "Standalone Network ; February 2017"
- *   E2E_CONTRACT_RELEASE   default v0.2.0 (payflow-contract release tag)
+ *   E2E_CONTRACT_RELEASE   default v0.3.0 (payflow-contract release tag)
  *   E2E_FEE_BPS            default 100
  */
 import { mkdir, readFile, writeFile } from "node:fs/promises";
@@ -41,7 +41,7 @@ const FRIENDBOT_URL = process.env.E2E_FRIENDBOT_URL ?? "http://127.0.0.1:8000/fr
 const HORIZON_URL = process.env.E2E_HORIZON_URL ?? "http://127.0.0.1:8000";
 const PASSPHRASE =
   process.env.E2E_NETWORK_PASSPHRASE ?? "Standalone Network ; February 2017";
-const RELEASE = process.env.E2E_CONTRACT_RELEASE ?? "v0.2.0";
+const RELEASE = process.env.E2E_CONTRACT_RELEASE ?? "v0.3.0";
 const FEE_BPS = Number(process.env.E2E_FEE_BPS ?? "100");
 const REPO = "MMM-pay/payflow-contract";
 const OUT_DIR = join(process.cwd(), ".e2e");
@@ -58,6 +58,9 @@ const server = new rpc.Server(RPC_URL, { allowHttp: RPC_URL.startsWith("http://"
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const addr = (value) => new Address(value).toScVal();
 const u32 = (value) => nativeToScVal(value, { type: "u32" });
+const u64 = (value) => nativeToScVal(value, { type: "u64" });
+const str = (value) => nativeToScVal(value, { type: "string" });
+const none = xdr.ScVal.scvVoid();
 
 function log(message) {
   process.stdout.write(`[contracts] ${message}\n`);
@@ -227,7 +230,14 @@ async function main() {
   const planRegistry = await deploy(admin, WASM.planRegistry, [addr(admin.publicKey())]);
 
   log("deploying vault");
-  const vault = await deploy(admin, WASM.vault, [addr(admin.publicKey())]);
+  const vault = await deploy(admin, WASM.vault, [
+    addr(admin.publicKey()),
+    u32(9_000), // reserve_cap_bps: at most 90% of a balance can be reserved
+    u32(17_280), // cooldown_ledgers: about a day
+    xdr.ScVal.scvVec([]), // no recovery addresses, so recovery is off
+    u32(0),
+    u64(0n),
+  ]);
 
   log("deploying subscription");
   const subscription = await deploy(admin, WASM.subscription, [
@@ -236,10 +246,15 @@ async function main() {
     addr(vault),
     u32(FEE_BPS),
     addr(admin.publicKey()),
+    u32(51_840), // min_fee_delay: about 72 hours
   ]);
 
   log("granting the subscription contract debit rights on the vault");
   await submit(admin, new Contract(vault).call("set_subscription", addr(subscription)));
+  await submit(
+    admin,
+    new Contract(planRegistry).call("set_subscription_contract", addr(subscription)),
+  );
 
   // The native XLM Stellar Asset Contract id is derived from the network
   // passphrase, so the local network gets its own id instead of reusing the
@@ -256,10 +271,19 @@ async function main() {
     new Contract(planRegistry).call(
       "create_plan",
       addr(admin.publicKey()),
-      addr(token),
+      xdr.ScVal.scvVec([addr(token)]),
       nativeToScVal(10_000_000n, { type: "i128" }),
-      nativeToScVal(2_592_000n, { type: "u64" }),
-      nativeToScVal("Seed plan", { type: "string" }),
+      u64(2_592_000n),
+      str("Seed plan"),
+      str(""), // description
+      u32(0), // keeper_bps
+      xdr.ScVal.scvSymbol("general"),
+      str(""), // terms_uri
+      u64(0n), // available_until: no closing date
+      u32(0), // referral_bps
+      none, // payout: the merchant
+      u32(0), // max_subscribers: no limit
+      none, // retry_window_ledgers
     ),
   );
 

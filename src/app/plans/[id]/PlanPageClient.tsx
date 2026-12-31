@@ -225,7 +225,7 @@ export function PlanPageClient({ planId }: PlanPageClientProps) {
       const hash = await payflow.subscribe(address, async (xdr, description) => {
         check();
         return signXdr(xdr, description);
-      }, subscribePlanId, limit);
+      }, subscribePlanId, latest.token || config.contracts.token, limit);
       setDone(hash);
       setRetryLimit(null);
       setMaxCharges("");

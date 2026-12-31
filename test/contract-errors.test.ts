@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
-  CALLEE_ERRORS,
   CONTRACT_ERROR_CODES,
+  METHOD_ERRORS,
   contractErrorMessage,
   SIGNATURE_CANCELLED_MESSAGE,
   decodeContractError,
@@ -18,50 +18,48 @@ import {
 const err = (code: number) => new Error(`HostError: Error(Contract, #${code})`);
 
 describe("decodeContractError", () => {
-  it("scopes code 4 to the vault for balance methods", () => {
-    expect(decodeContractError(err(4), "withdraw")).toMatch(/balance in your vault/i);
-    expect(decodeContractError(err(4), "deposit")).toMatch(/balance in your vault/i);
+  it("reads the contract from the code, whichever method was called", () => {
+    // Each contract owns a range, so a vault error keeps its meaning when it
+    // surfaces through another contract.
+    expect(decodeContractError(err(204), "withdraw")).toMatch(/balance in your vault/i);
+    expect(decodeContractError(err(204), "cancel")).toMatch(/balance in your vault/i);
+    expect(decodeContractError(err(304), "cancel")).toMatch(/not the subscriber/i);
+    expect(decodeContractError(err(104), "set_plan_active")).toMatch(/do not own that plan/i);
   });
 
-  it("scopes code 4 to the subscription for mandate methods", () => {
-    // Same number, different contract: here it means wrong caller.
-    expect(decodeContractError(err(4), "cancel")).toMatch(/not the subscriber/i);
-  });
-
-  it("reads a vault failure inside charge as a balance problem", () => {
-    // charge never returns its own #4; a #4 there comes from vault.debit.
-    expect(decodeContractError(err(4), "charge")).toMatch(/does not hold enough/i);
-    expect(decodeContractError(err(4), "charge")).not.toMatch(/not the subscriber/i);
+  it("words a vault failure inside charge from the merchant's side", () => {
+    expect(decodeContractError(err(204), "charge")).toMatch(/subscriber's vault does not hold/i);
+    expect(decodeContractError(err(337), "charge")).toMatch(/subscriber's vault does not hold/i);
   });
 
   it("reads a registry failure inside subscribe as a missing plan", () => {
-    expect(decodeContractError(err(3), "subscribe")).toMatch(/plan does not exist/i);
+    expect(decodeContractError(err(103), "subscribe")).toMatch(/plan does not exist/i);
   });
 
-  it("explains a non-merchant trying to end a mandate", () => {
-    expect(decodeContractError(err(11), "end_mandate")).toMatch(/only the merchant/i);
-  });
-
-  it("scopes code 4 to the registry for plan methods", () => {
-    expect(decodeContractError(err(4), "set_plan_active")).toMatch(/do not own that plan/i);
+  it("explains a non-merchant trying to end or refund a mandate", () => {
+    expect(decodeContractError(err(311), "end_mandate")).toMatch(/only the merchant.*end it/i);
+    expect(decodeContractError(err(311), "refund")).toMatch(/only the merchant.*refund it/i);
   });
 
   it("explains the common subscription failures in plain language", () => {
-    expect(decodeContractError(err(6), "charge")).toMatch(/not due yet/i);
-    expect(decodeContractError(err(7), "subscribe")).toMatch(/no longer accepting/i);
-    expect(decodeContractError(err(5), "charge")).toMatch(/not active/i);
-    expect(decodeContractError(err(9), "charge")).toMatch(/charge limit/i);
+    expect(decodeContractError(err(306), "charge")).toMatch(/not due yet/i);
+    expect(decodeContractError(err(307), "subscribe")).toMatch(/no longer accepting/i);
+    expect(decodeContractError(err(305), "charge")).toMatch(/not active/i);
+    expect(decodeContractError(err(309), "charge")).toMatch(/charge limit/i);
+    expect(decodeContractError(err(378), "charge")).toMatch(/open dispute/i);
   });
 
   it("explains registry validation failures", () => {
-    expect(decodeContractError(err(5), "create_plan")).toMatch(/greater than zero/i);
-    expect(decodeContractError(err(6), "create_plan")).toMatch(/at least 60 seconds/i);
+    expect(decodeContractError(err(105), "create_plans")).toMatch(/greater than zero/i);
+    expect(decodeContractError(err(106), "create_plans")).toMatch(/at least 60 seconds/i);
   });
 
   it("names the code when it has no mapping, rather than hiding it", () => {
-    const out = decodeContractError(err(99), "charge");
-    expect(out).toContain("#99");
-    expect(out).toContain("charge");
+    for (const code of [6, 399]) {
+      const out = decodeContractError(err(code), "charge");
+      expect(out).toContain(`#${code}`);
+      expect(out).toContain("charge");
+    }
   });
 
   it("translates a missing testnet account into an actionable instruction", () => {
@@ -83,7 +81,7 @@ describe("decodeContractError", () => {
   });
 
   it("accepts a bare string as well as an Error", () => {
-    expect(decodeContractError("Error(Contract, #6)", "charge")).toMatch(/not due yet/i);
+    expect(decodeContractError("Error(Contract, #306)", "charge")).toMatch(/not due yet/i);
   });
 
   it("never returns an empty string", () => {
@@ -144,41 +142,40 @@ describe("wallet signature rejection", () => {
 
 describe("plan name validation", () => {
   it("explains an over-long plan name", () => {
-    expect(decodeContractError(err(7), "create_plan")).toMatch(/name is too long/i);
+    expect(decodeContractError(err(107), "create_plans")).toMatch(/name is too long/i);
   });
 
-  it("does not confuse registry #7 with the subscription's #7", () => {
-    // Same code, different contract: inactive plan vs. name too long.
-    expect(decodeContractError(err(7), "subscribe")).toMatch(/no longer accepting/i);
+  it("does not confuse registry #107 with the subscription's #307", () => {
+    expect(decodeContractError(err(307), "subscribe")).toMatch(/no longer accepting/i);
   });
 });
 
 describe("every known contract error code", () => {
-  // Mirrors CONTRACT_ERRORS and CALLEE_ERRORS in src/lib/payflow.ts. A code that is
+  // Mirrors ERRORS and METHOD_ERRORS in src/lib/payflow.ts. A code that is
   // added to the contract but missed here reaches the UI as
   // "Error(Contract, #N)", so keep this table in sync with that map.
   const cases: Array<[method: string, code: number, message: string]> = [
     // plan_registry
-    ["create_plan", 3, "That plan does not exist."],
-    ["set_plan_active", 4, "You do not own that plan."],
-    ["create_plan", 5, "Amount must be greater than zero."],
-    ["create_plan", 6, "Billing period must be at least 60 seconds."],
-    ["create_plan", 7, "That plan name is too long."],
+    ["create_plans", 103, "That plan does not exist."],
+    ["set_plan_active", 104, "You do not own that plan."],
+    ["create_plans", 105, "Amount must be greater than zero."],
+    ["create_plans", 106, "Billing period must be at least 60 seconds."],
+    ["create_plans", 107, "That plan name is too long."],
     // vault
-    ["deposit", 3, "Amount must be greater than zero."],
-    ["withdraw", 4, "Not enough balance in your vault."],
-    ["deposit", 5, "The vault is not wired to a subscription contract yet."],
+    ["deposit", 203, "Amount must be greater than zero."],
+    ["withdraw", 204, "Not enough balance in your vault."],
+    ["deposit", 205, "The vault is not wired to a subscription contract yet."],
     // subscription
-    ["cancel", 3, "That subscription does not exist."],
-    ["cancel", 4, "You are not the subscriber on this mandate."],
-    ["charge", 5, "This subscription is not active."],
-    ["charge", 6, "This subscription is not due yet."],
-    ["subscribe", 7, "That plan is no longer accepting subscribers."],
-    ["charge", 9, "This subscription has reached its charge limit."],
-    ["end_mandate", 11, "Only the merchant on this subscription can end it."],
+    ["cancel", 303, "That subscription does not exist."],
+    ["cancel", 304, "You are not the subscriber on this mandate."],
+    ["charge", 305, "This subscription is not active."],
+    ["charge", 306, "This subscription is not due yet."],
+    ["subscribe", 307, "That plan is no longer accepting subscribers."],
+    ["charge", 309, "This subscription has reached its charge limit."],
+    ["end_mandate", 311, "Only the merchant on this subscription can end it."],
     // callee codes raised through a cross-contract call
-    ["charge", 4, "The subscriber's vault does not hold enough to cover this charge."],
-    ["subscribe", 3, "That plan does not exist."],
+    ["charge", 204, "The subscriber's vault does not hold enough to cover this charge."],
+    ["subscribe", 103, "That plan does not exist."],
   ];
 
   it.each(cases)("%s maps code #%i to a readable message", (method, code, message) => {
@@ -186,7 +183,7 @@ describe("every known contract error code", () => {
   });
 
   // The table above is only as good as the map it mirrors. This checks the
-  // map itself, so a new contract error that is added to CONTRACT_ERRORS without
+  // map itself, so a new contract error that is added to ERRORS without
   // a sentence (or with a generic "\"Error(Contract, #N)\"" string) fails the test.
   const genericMessage = /Error\(Contract, #\d+\)/i;
 
@@ -202,7 +199,7 @@ describe("every known contract error code", () => {
   });
 
   it("gives every callee error a non-generic sentence", () => {
-    for (const [method, codes] of Object.entries(CALLEE_ERRORS)) {
+    for (const [method, codes] of Object.entries(METHOD_ERRORS)) {
       for (const [code, message] of Object.entries(codes)) {
         expect(message.trim().length, `${method} #${code} is empty`).toBeGreaterThan(0);
         expect(message, `${method} #${code} is generic`).not.toMatch(genericMessage);

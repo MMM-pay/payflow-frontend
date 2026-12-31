@@ -2,6 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { Keypair } from "@stellar/stellar-sdk";
 import {
   VISUAL_NETWORK_PASSPHRASE,
+  XLM_SAC,
   installMockRpc,
   type MockRpc,
   type MockRpcOptions,
@@ -99,7 +100,8 @@ test("subscribes end to end with a mocked wallet and chain", async ({ page }) =>
   if (subscribe?.kind !== "simulate") throw new Error("subscribe was not simulated");
   expect(subscribe.args[0]).toBe(SUBSCRIBER);
   expect(subscribe.args[1]).toBe(1n);
-  expect(subscribe.args[2]).toBe(2);
+  expect(subscribe.args[2]).toBe(XLM_SAC);
+  expect(subscribe.args[3]).toBe(2);
   expect(rpc.calls.filter((call) => call.kind === "sendTransaction")).toHaveLength(1);
   expect(rpc.calls.filter((call) => call.kind === "getTransaction")).toHaveLength(1);
 });

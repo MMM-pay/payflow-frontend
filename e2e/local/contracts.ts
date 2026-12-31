@@ -118,7 +118,7 @@ export interface LocalPlan {
   id: bigint;
   merchant: string;
   name: string;
-  token: string;
+  accepted_tokens: string[];
   amount: bigint;
   period: bigint;
   active: boolean;

@@ -17,11 +17,24 @@ import {
   subscriptionMethods,
   vaultMethods,
   type ContractScope,
+  type CreatePlanParams,
+  type Mandate,
   type Plan,
+  type SchedulePlanParams,
   type SignXdr,
 } from "./bindings";
 import { config } from "./config";
-import { MAX_NAME_LEN, decodeContractError, nameByteLength } from "./payflow-core";
+import {
+  MAX_NAME_LEN,
+  MAX_PAGE,
+  contractErrorMessage,
+  decodeContractError,
+  mandateFromContract,
+  nameByteLength,
+  planFromContract,
+  type ContractMandate,
+  type ContractPlan,
+} from "./payflow-core";
 import { signingActionDescription } from "./signing-action";
 import { assertSignedForNetwork } from "./signed-network";
 
@@ -463,16 +476,6 @@ export function forgetPlan(planId: number | bigint): void {
 
 
 
-/**
- * Read the current spend limit for a mandate.
- * Returns `null` when the contract predates payflow-contract#28.
- */
-export async function getSpendLimit(
-  source: string,
-  mandateId: number | bigint,
-): Promise<number | null> {
-  return contractClient.getSpendLimit(source, mandateId);
-}
 
 
 /**
@@ -553,23 +556,24 @@ export async function runSequentialWrites<T>(
 
 
 /**
- * Whether the deployed vault contract exposes `deposit_for`.
- *
- * readContract simulates without committing, so a failed probe costs nothing
- * and no tokens move. A contract built before payflow-contract#29 has no such
- * method, so the simulation throws and the UI keeps the sponsor control
- * hidden rather than offering a write it cannot service.
+ * Whether the caller can fund their own vault through `deposit_for`, which the
+ * contract allows only for an operator the vault's owner has designated. It is
+ * simulated, so nothing is committed. False hides the sponsor control rather
+ * than offering a write the contract refuses with NotOperator.
  */
 export async function vaultSupportsDepositFor(source: string): Promise<boolean> {
   if (!config.contracts.vault) return false;
   try {
-    // Probe depositing the smallest possible amount into the caller's own
-    // vault: if the method exists the contract answers, and nothing commits.
     await readContract(
       config.contracts.vault,
       "deposit_for",
       source,
-      [arg.address(source), arg.address(config.contracts.token), arg.i128(1n)],
+      [
+        arg.address(source),
+        arg.address(source),
+        arg.address(config.contracts.token),
+        arg.i128(1n),
+      ],
     );
     return true;
   } catch {
@@ -592,7 +596,67 @@ const contractClient = createClient(
 async function getPlan(source: string, planId: number | bigint): Promise<Plan> {
   const hit = cachedPlan(planId);
   if (hit) return hit;
-  return rememberPlan(await contractClient.getPlan(source, planId));
+  // The trial is stored beside the plan. If only that read fails the plan is
+  // still usable; it just cannot say whether there is a trial.
+  const [raw, trial] = await Promise.all([
+    contractClient.getPlan(source, planId) as Promise<unknown> as Promise<ContractPlan>,
+    contractClient.planTrialPeriod(source, planId).catch(() => undefined),
+  ]);
+  return rememberPlan(planFromContract(raw, trial));
+}
+
+async function getMandate(source: string, mandateId: number | bigint): Promise<Mandate> {
+  const raw = (await contractClient.getMandate(source, mandateId)) as ContractMandate;
+  return raw && mandateFromContract(raw);
+}
+
+/** Average ledger close time, as the contracts assume it. */
+const SECONDS_PER_LEDGER = 5;
+
+/** What `readContract` throws for ProfileNotFound (#108). */
+const PROFILE_NOT_FOUND = contractErrorMessage("plan_registry", 108);
+
+/**
+ * Publish a plan that opens at a given time. The registry schedules by ledger
+ * and only for an existing plan, so this is two signatures: publish, then set
+ * the opening ledger, estimated from the average ledger close time.
+ */
+async function schedulePlan(
+  source: string,
+  sign: SignXdr,
+  { activate_at: activateAt, ...plan }: SchedulePlanParams,
+): Promise<string> {
+  const seconds = Number(activateAt) - Math.floor(Date.now() / 1000);
+  if (seconds <= 0) throw new Error("Choose a start time in the future.");
+  await contractClient.createPlan(source, sign, plan satisfies CreatePlanParams);
+  const count = await contractClient.merchantPlanCount(source, source);
+  const [planId] = await contractClient.merchantPlans(source, source, count - 1, 1);
+  if (planId === undefined) throw new Error("The new plan could not be read back.");
+  const { sequence } = await withFallback((srv) => srv.getLatestLedger());
+  return contractClient.setPlanActivationLedger(
+    source,
+    sign,
+    planId,
+    sequence + Math.max(1, Math.ceil(seconds / SECONDS_PER_LEDGER)),
+  );
+}
+
+/** Offer a mandate to another wallet. The contract needs its index position. */
+async function transferMandate(
+  source: string,
+  sign: SignXdr,
+  mandateId: number | bigint,
+  newSubscriber: string,
+): Promise<string> {
+  const count = await contractClient.subscriberMandateCount(source, source);
+  for (let start = 0; start < count; start += MAX_PAGE) {
+    const ids = await contractClient.subscriberMandates(source, source, start, MAX_PAGE);
+    const at = ids.findIndex((id) => BigInt(id) === BigInt(mandateId));
+    if (at !== -1) {
+      return contractClient.transferMandate(source, sign, mandateId, newSubscriber, start + at);
+    }
+  }
+  throw new Error("That subscription does not exist.");
 }
 
 /** Write that invalidates one cached plan after the transaction confirms. */
@@ -633,6 +697,9 @@ async function deactivatePage(
 export const payflow = {
   ...contractClient,
   getPlan,
+  getMandate,
+  schedulePlan,
+  transferMandate,
   setPlanActive,
   deactivatePage,
 
@@ -680,16 +747,16 @@ export const payflow = {
    */
   getProfile: async (source: string): Promise<MerchantProfile | null> => {
     try {
-      const profile = await contractClient.getProfile(source);
+      const profile = await contractClient.getProfile(source, source);
       return {
         name: typeof profile?.name === "string" ? profile.name : "",
         url: typeof profile?.url === "string" ? profile.url : "",
       };
     } catch (err) {
-      // #8 is ProfileNotFound: the contract has profiles, this merchant has
+      // #108 is ProfileNotFound: the contract has profiles, this merchant has
       // not set one. Any other failure means it cannot answer at all, so the
       // control stays hidden.
-      if (/Error\(Contract, #8\)/.test(String((err as Error)?.message ?? err))) {
+      if (String((err as Error)?.message ?? err) === PROFILE_NOT_FOUND) {
         return { name: "", url: "" };
       }
       return null;
@@ -807,7 +874,7 @@ export async function addTrustline(
  * can import these without the SDK joining its bundle.
  */
 export {
-  CALLEE_ERRORS,
+  METHOD_ERRORS,
   mandatePendingTransfer,
   mandateSupportsTransfer,
   CONTRACT_ERROR_CODES,
@@ -816,6 +883,7 @@ export {
   canEditChargeCap,
   canSetMaxCharges,
   contractErrorMessage,
+  contractErrorScope,
   decodeContractError,
   mandateIsPastDue,
   mandatePastDueUntil,

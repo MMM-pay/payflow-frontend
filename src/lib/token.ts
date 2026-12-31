@@ -32,7 +32,9 @@ export function clearTokenMetaCache(): void {
  * amount is still worth showing, just with a possibly wrong unit.
  */
 function normalise(symbol: unknown, decimals: unknown): TokenMeta {
-  const sym = typeof symbol === "string" ? symbol.trim() : "";
+  const raw = typeof symbol === "string" ? symbol.trim() : "";
+  // The native asset's contract reports its symbol as "native".
+  const sym = raw === "native" ? XLM.symbol : raw;
   const dec = typeof decimals === "number" ? decimals : Number(decimals);
   return {
     symbol: sym || XLM.symbol,

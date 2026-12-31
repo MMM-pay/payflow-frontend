@@ -21,7 +21,11 @@ export function explorerTx(hash: string, passphrase?: string): string;
 export function explorerContract(id: string, passphrase?: string): string;
 export function formatXlm(stroops: bigint | number | string): string;
 export function contractErrorCode(message: unknown): number | null;
-export function splitCharge(amount: bigint | number, feeBps: number): { merchant: bigint; fee: bigint };
+export function splitCharge(
+  amount: bigint | number,
+  feeBps: number,
+  keeperBps?: number,
+): { merchant: bigint; fee: bigint; tip: bigint };
 export function jsonBigInt(key: string, value: unknown): unknown;
 
 export interface DemoStep {

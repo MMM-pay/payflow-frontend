@@ -152,7 +152,7 @@ describe("readContract retry logic", () => {
   it("does not retry on non-retryable contract errors", async () => {
     // Simulate a contract error (not a rate limit)
     mockServer.simulateTransaction.mockResolvedValue({
-      error: "Error(Contract, #3)",
+      error: "Error(Contract, #103)",
     });
     // @ts-expect-error - mocking internal API
     stellarSdk.rpc.Api.isSimulationError.mockReturnValue(true);

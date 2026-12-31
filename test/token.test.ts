@@ -47,6 +47,13 @@ describe("loadTokenMeta", () => {
     expect(readContract).toHaveBeenCalledWith(USDC, "decimals", "GREADSOURCE");
   });
 
+  it("shows the native asset as XLM, not as its contract symbol", async () => {
+    token({ symbol: "native", decimals: 7 });
+    const { loadTokenMeta } = await import("@/lib/token");
+
+    expect(await loadTokenMeta(USDC)).toEqual({ symbol: "XLM", decimals: 7 });
+  });
+
   it("caches, so a page listing many plans in one token reads it once", async () => {
     token({ symbol: "USDC", decimals: 6 });
     const { loadTokenMeta } = await import("@/lib/token");

@@ -147,7 +147,13 @@ function MerchantCatalogue() {
     setError(null);
     setDone(null);
     try {
-      const hash = await payflow.subscribe(address, signXdr, plan.id, limit);
+      const hash = await payflow.subscribe(
+        address,
+        signXdr,
+        plan.id,
+        plan.token || config.contracts.token,
+        limit,
+      );
       setDone(hash);
       setRetry(null);
       await load();

@@ -215,7 +215,7 @@ describe("session wrappers around the bindings", () => {
     id: 1n,
     merchant: SOURCE,
     name,
-    token: SOURCE,
+    accepted_tokens: [SOURCE],
     amount: 10_000_000n,
     period: 2_592_000n,
     active: true,

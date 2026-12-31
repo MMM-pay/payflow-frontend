@@ -181,6 +181,7 @@ describe("subscribe confirmation: gating the signature", () => {
       "GSUBSCRIBER1234567890",
       expect.any(Function),
       1,
+      TOKEN,
       3,
       undefined,
     );

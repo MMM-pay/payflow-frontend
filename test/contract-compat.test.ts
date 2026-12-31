@@ -59,9 +59,9 @@ describe("contractDrift", () => {
   });
 
   it("reports a field a newer contract added", () => {
-    const drift = contractDrift("plan", { ...PLAN, referral_bps: 250 });
+    const drift = contractDrift("plan", { ...PLAN, loyalty_tier: 250 });
     expect(drift.newer).toBe(true);
-    expect(drift.unknownFields).toEqual(["referral_bps"]);
+    expect(drift.unknownFields).toEqual(["loyalty_tier"]);
   });
 
   it("reports a status variant the app does not have copy for", () => {
@@ -96,10 +96,10 @@ describe("contract drift store", () => {
     expect(listener).not.toHaveBeenCalled();
     expect(getContractDrift().newer).toBe(false);
 
-    observeContractRecord("plan", { ...PLAN, referral_bps: 1 });
+    observeContractRecord("plan", { ...PLAN, loyalty_tier: 1 });
     observeContractRecord("mandate", { ...MANDATE, hold: true });
     expect(listener).toHaveBeenCalledTimes(2);
-    expect(getContractDrift().unknownFields).toEqual(["hold", "referral_bps"]);
+    expect(getContractDrift().unknownFields).toEqual(["hold", "loyalty_tier"]);
 
     unsubscribe();
     observeUnknownContractError("vault", 50);

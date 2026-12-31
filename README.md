@@ -56,17 +56,17 @@ wallet or an account of yours.
 | # | Check | Time | What it proves |
 |---|---|---|---|
 | **A** | Run `npm ci && npm run demo` ([§4.1](#41-the-one-command-demo)) | ~3 min | The whole payment lifecycle runs on the deployed testnet contracts, with fresh accounts. The script prints every transaction hash and checks the balances |
-| **B** | Open the [live app](https://mmm-pay.github.io/payflow-frontend/), or `npm run dev`, and follow [§5](#5-using-payflow-step-by-step) | ~10 min | A real merchant and subscriber experience: publish a plan, fund a vault, subscribe, get charged, pause, cancel, withdraw |
+| **B** | Open the [live app](https://mmm-pay.github.io/payflow-frontend/), or `npm run dev`, and follow [§5](#5-using-payflow-step-by-step) | ~10 min | A real merchant and subscriber experience: publish a plan, fund a vault, subscribe, get charged, refund, discount, change plan, pause, cancel, withdraw |
 | **C** | Click any hash in [§6](#6-on-chain-evidence), or the links the demo prints | ~2 min | The transactions are real, on Stellar testnet, against the contract IDs listed |
 
 **Where to find evidence for each judging criterion**
 
 | Criterion | Where to look |
 |---|---|
-| **Working product (30)** | Check **A** exits 0 only if every step succeeded on-chain. Check **B** is the same lifecycle through the UI. We ran it with a test key through the app's real signing path, and its 8 transactions are listed in [§6](#6-on-chain-evidence). [§7](#7-what-works-and-what-is-not-finished) lists exactly what does not work yet |
-| **Innovation (25)** | [§2](#2-what-payflow-is): pull payments, which Stellar does not have natively, without custody. Mandates are bounded on-chain, charging is permissionless, the fee is frozen into each mandate, and a missed period never becomes a backlog of charges |
+| **Working product (30)** | Check **A** exits 0 only if every step succeeded on-chain. Check **B** is the same lifecycle through the UI. We ran it with a test key through the app's real signing path, and its 15 transactions are listed in [§6](#6-on-chain-evidence). [§7](#7-what-works-and-what-is-not-finished) lists exactly what does not work yet |
+| **Innovation (25)** | [§2](#2-what-payflow-is): pull payments, which Stellar does not have natively, without custody. Mandates are bounded on-chain. Charging is permissionless, and a plan can pay whoever settles it a tip, so billing does not depend on our server. Subscribers can **dispute a charge on-chain**, which blocks further billing until it is settled. A missed period never becomes a backlog of charges |
 | **Market fit (25)** | [§2.3](#23-who-it-is-for): subscriptions, memberships and payroll-style billing in XLM or any SEP-41 token (stablecoins included), for merchants who should not hold customer funds |
-| **Code quality (20)** | [§8](#8-engineering-and-code-quality): typed contract bindings, 2,000+ frontend tests, 1,600+ backend tests, 1,100+ contract tests, plus accessibility, visual-regression, bundle-budget and on-chain e2e checks in CI |
+| **Code quality (20)** | [§8](#8-engineering-and-code-quality): typed contract bindings checked against the deployed contract interface, 2,200+ frontend tests, 1,600+ backend tests, 1,100+ contract tests, plus accessibility, visual-regression, bundle-budget and on-chain e2e checks in CI |
 
 ---
 
@@ -93,12 +93,16 @@ subscriber signs **once**.
   ends by itself).
 - The subscriber can **pause, resume or cancel** it at any time, and nobody
   else's permission is needed.
+- The subscriber can **dispute** the last charge. Nothing more can be billed
+  until the dispute is settled, by a refund or by a decision.
 - Money waits in a **vault** that the subscriber controls. Depositing is
   voluntary and withdrawing is always possible. Nothing is locked.
 - When a period comes due, **anyone** can call `charge`: the merchant, a
   keeper bot, or the subscriber. The contract decides whether the charge is
   allowed, so the caller cannot take more, take it early, or send it
-  anywhere else.
+  anywhere else. A plan can offer the caller a small **tip** out of the
+  merchant's share, so there is a reason for strangers to keep billing
+  running.
 
 **Guarantees the contracts enforce**
 
@@ -109,7 +113,9 @@ subscriber signs **once**.
 | A missed period is not back-billed | After a late charge, the next one is due a full period later. There is no catch-up drain |
 | A cap really ends it | The mandate becomes `Completed` after `max_charges` |
 | Cancel is immediate and final | A cancelled mandate fails every later charge with `MandateNotActive` |
-| Your money stays yours | Only you can withdraw your vault balance. A charge can only pay the mandate's merchant, plus the frozen protocol fee |
+| A disputed mandate cannot be billed | `charge` fails with `MandateDisputed` while a dispute is open |
+| A merchant can only refund what it received | `refund` is capped by the contract, and pays the subscriber's wallet directly |
+| Your money stays yours | Only you can withdraw your vault balance. A charge can only pay the mandate's merchant, plus the frozen protocol fee and any tip the plan set |
 
 ### 2.3 Who it is for
 
@@ -138,22 +144,23 @@ sequenceDiagram
     participant Sub as subscription
 
     M->>R: create_plan(token, amount, period, name)
-    S->>V: deposit(token, amount)
-    S->>Sub: subscribe(plan_id, max_charges)  — signed once
+    S->>Sub: subscribe_with_deposit(plan_id, max_charges, deposit)  — signed once
+    Sub->>V: deposit(token, amount)
     loop every period
         K->>Sub: charge(mandate_id)  — no signature from S or M needed
-        Sub->>V: debit(subscriber → merchant, amount − fee)
-        Sub->>V: debit(subscriber → fee_to, fee)
+        Sub->>V: debit(subscriber → merchant, protocol fee, keeper tip)
     end
+    S-->>Sub: dispute_charge  — billing stops until settled
+    M-->>Sub: resolve_dispute / refund  — paid back to the subscriber
     S->>Sub: set_paused / cancel  — any time
     S->>V: withdraw(remaining balance)
 ```
 
 | Part | Repository | Role |
 |---|---|---|
-| `plan_registry` contract | [payflow-contract](https://github.com/MMM-pay/payflow-contract) | Merchants publish plans: token, price, period and name. Plans can be deactivated |
+| `plan_registry` contract | [payflow-contract](https://github.com/MMM-pay/payflow-contract) | Merchants publish plans: token, price, period, name, free trial and keeper tip. Plans can be renamed, scheduled and deactivated. Also holds merchant profiles |
 | `vault` contract | payflow-contract | Holds each subscriber's balance per token. Only the subscription contract can debit it, and only the owner can withdraw |
-| `subscription` contract | payflow-contract | Mandates: subscribe, permissionless `charge`, pause, cancel, merchant-side end, paginated per-merchant and per-subscriber indexes |
+| `subscription` contract | payflow-contract | Mandates: subscribe, permissionless `charge`, pause (also until a date), cancel, plan changes with proration, discounts, refunds, disputes, merchant-side end, paginated per-merchant and per-subscriber indexes |
 | Web app | **this repo** | Merchant dashboard and subscriber portal. It **signs in the user's wallet and sends straight to Soroban RPC**, and never touches funds or keys |
 | Indexer, API and keeper | [payflow-backend](https://github.com/MMM-pay/payflow-backend) | Projects contract events into SQLite or Postgres for lists, history and revenue. The keeper settles due mandates. The app still works when the backend is down |
 
@@ -171,7 +178,7 @@ database, keys or wallet are needed for the demo.
 git clone https://github.com/MMM-pay/payflow-frontend
 cd payflow-frontend
 npm ci
-npm run demo                # about 90 s; `npm run demo -- --fast` skips the one-period wait
+npm run demo                # about 2 min; `npm run demo -- --fast` skips the one-period wait
 ```
 
 What [`scripts/demo.mjs`](scripts/demo.mjs) does, against the **deployed**
@@ -180,20 +187,20 @@ contracts:
 | Step | Who signs | Call |
 |---|---|---|
 | 1 | — | Three fresh accounts (merchant, subscriber, keeper) are funded by Friendbot |
-| 2 | merchant | `plan_registry.create_plan`: 1 XLM every 60 s |
-| 3 | subscriber | `vault.deposit` of 5 XLM |
-| 4 | subscriber | `subscription.subscribe` with a cap of 3 charges |
-| 5 | **keeper**, an unrelated account | `subscription.charge`. The first charge is due immediately |
-| 6 | keeper | Charging again right away is **refused** with `Error(Contract, #6) NotDue` (simulated, nothing submitted) |
-| 7 | keeper | After one period on the ledger clock, `charge` succeeds again |
-| 8 | subscriber | `subscription.cancel` |
-| 9 | keeper | Charging the cancelled mandate is **refused** with `Error(Contract, #5) MandateNotActive` |
+| 2 | merchant | `plan_registry.create_plan`: 1 XLM every 60 s, with a 1% tip for whoever settles a charge |
+| 3 | subscriber | `subscription.subscribe_with_deposit`: funds the vault with 5 XLM and opens a mandate capped at 3 charges, in **one signature** |
+| 4 | **keeper**, an unrelated account | `subscription.charge`. The first charge is due immediately |
+| 5 | keeper | Charging again right away is **refused** with `Error(Contract, #306) NotDue` (simulated, nothing submitted) |
+| 6 | keeper | After one period on the ledger clock, `charge` succeeds again |
+| 7 | subscriber | `subscription.dispute_charge`. Billing is now **refused** with `Error(Contract, #378) MandateDisputed` |
+| 8 | merchant | `subscription.resolve_dispute`: refunds half of the disputed charge to the subscriber's wallet |
+| 9 | subscriber | `subscription.cancel`. Charging is then **refused** with `Error(Contract, #305) MandateNotActive` |
 | 10 | subscriber | `vault.withdraw` of everything left |
 
 The script then checks the balances against the contract's integer
 arithmetic. The merchant must have received exactly
-`charges × (price − 1% fee)`, and the subscriber must have got back the
-rest. The demo **exits non-zero if anything differs**. Every transaction
+`charges × (price − 1% fee − keeper tip)`, the refund must be recorded on
+the mandate, and the subscriber must have got back the rest of the vault. The demo **exits non-zero if anything differs**. Every transaction
 hash is printed with a stellar.expert link and saved to `demo-receipt.json`,
 together with a link that opens the new plan in the live app.
 
@@ -235,9 +242,9 @@ Every variable is public and already set in `.env.example`. Details are in
 |---|---|
 | `NEXT_PUBLIC_SOROBAN_RPC_URL` | `https://soroban-testnet.stellar.org` |
 | `NEXT_PUBLIC_NETWORK_PASSPHRASE` | `Test SDF Network ; September 2015` |
-| `NEXT_PUBLIC_PLAN_REGISTRY_ID` | `CDQ5EJTVXXX2CBMHWP3BGGUDHSK6D4I25IF5XXH3QGL2TNTBMJUOFKDB` |
-| `NEXT_PUBLIC_VAULT_ID` | `CBNQEWSYYQOKNX5KB62OFT6ID5TCVSWN4PS4AXAJK6IWUEXOLVN6DXII` |
-| `NEXT_PUBLIC_SUBSCRIPTION_ID` | `CD5YZUJU6WLFIHGAV4J2BV42GCVZE5ZGDUGSW5CBRIA47TQHSZZW3XMM` |
+| `NEXT_PUBLIC_PLAN_REGISTRY_ID` | `CAWYEDOVCMOGCATG4GQ6DLDZBDDMEU5IM56UOCU4N4VGLGJVKFH5CWEF` |
+| `NEXT_PUBLIC_VAULT_ID` | `CC4RR234RNXSHADIXUBE5E3P5OJ7MCKXDSZR2FF6HZKIG4UFROHV6GLY` |
+| `NEXT_PUBLIC_SUBSCRIPTION_ID` | `CAEUOVWVGHNVUR2CY6VZQBDCC44XZSYQWFEGXF6Q2AYT64JSYSYDRSBK` |
 | `NEXT_PUBLIC_TOKEN_ID` | `CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC` (native XLM) |
 | `NEXT_PUBLIC_API_URL` | empty, so the app reads the contracts directly. Set it to `http://localhost:8080` when running the backend |
 
@@ -279,6 +286,8 @@ When the transaction is confirmed on-chain, the page shows
    - **Billing period**: pick **Every minute (demo)** so you can watch
      several charges in a few minutes. Daily, weekly, monthly and yearly
      work the same way.
+   - **Free trial** (optional): the first charge waits
+     until it is over.
 3. The line under the form shows what the subscriber pays, the 1% protocol
    fee, and what you receive. Click **Publish plan**, then **Continue to
    wallet**, and sign.
@@ -328,18 +337,31 @@ The first charge is due as soon as you subscribe. A charge can be settled by:
 
 ![Merchant: settle a due mandate with Charge now](docs/images/07-merchant-charge-now.png)
 
+After a charge, two more buttons on the same row are useful:
+
+- **Refund** returns up to what you received for that mandate, straight to
+  the subscriber's wallet.
+- **Discount** takes a percentage off that subscriber's next few charges.
+
+![Merchant: refund a charge](docs/images/11-merchant-refund.png)
+
 ### 5.5 As a subscriber: stay in control
 
 On **My account → My subscriptions**, each mandate shows its status, the
 charges taken, and the next charge:
 
 - **Pause** stops charges until you click **Resume**.
+- **Pause until…** pauses until a date and then resumes by itself.
+- **Edit cap** changes how many charges the mandate allows.
+- **Change plan** moves to another plan of the same merchant. It shows what
+  you pay now, prorated for the rest of the period, before you sign.
 - **Cancel** ends the mandate permanently. A confirmation dialog warns that
   this cannot be undone.
 - Under **Fund your vault**, **Withdraw** returns any amount you choose to
   your wallet, immediately.
 
-![My subscriptions: pause or cancel](docs/images/08-account-mandate.png)
+![My subscriptions: a discounted mandate and its controls](docs/images/08-account-mandate.png)
+![Change plan, with the prorated amount](docs/images/10-change-plan.png)
 ![A paused mandate, with Resume](docs/images/08b-account-paused.png)
 ![Withdraw from the vault](docs/images/09-account-withdraw.png)
 
@@ -352,6 +374,8 @@ charges taken, and the next charge:
   mandates and addresses.
 - Light and dark themes, and English, French, German and Arabic (with a
   right-to-left layout), are in the header.
+- **Merchant profile** puts your business name and URL on-chain for your
+  plan cards, and **Edit name** renames a plan.
 - **Merchant**: **End** stops billing one subscriber's mandate. **Deactivate**
   stops new subscriptions to a plan. **Export CSV** downloads your data.
 
@@ -363,45 +387,53 @@ All contracts are on **Stellar testnet**.
 
 | Contract | ID |
 |---|---|
-| Plan registry | [`CDQ5EJTVXXX2CBMHWP3BGGUDHSK6D4I25IF5XXH3QGL2TNTBMJUOFKDB`](https://stellar.expert/explorer/testnet/contract/CDQ5EJTVXXX2CBMHWP3BGGUDHSK6D4I25IF5XXH3QGL2TNTBMJUOFKDB) |
-| Vault | [`CBNQEWSYYQOKNX5KB62OFT6ID5TCVSWN4PS4AXAJK6IWUEXOLVN6DXII`](https://stellar.expert/explorer/testnet/contract/CBNQEWSYYQOKNX5KB62OFT6ID5TCVSWN4PS4AXAJK6IWUEXOLVN6DXII) |
-| Subscription | [`CD5YZUJU6WLFIHGAV4J2BV42GCVZE5ZGDUGSW5CBRIA47TQHSZZW3XMM`](https://stellar.expert/explorer/testnet/contract/CD5YZUJU6WLFIHGAV4J2BV42GCVZE5ZGDUGSW5CBRIA47TQHSZZW3XMM) |
+| Plan registry | [`CAWYEDOVCMOGCATG4GQ6DLDZBDDMEU5IM56UOCU4N4VGLGJVKFH5CWEF`](https://stellar.expert/explorer/testnet/contract/CAWYEDOVCMOGCATG4GQ6DLDZBDDMEU5IM56UOCU4N4VGLGJVKFH5CWEF) |
+| Vault | [`CC4RR234RNXSHADIXUBE5E3P5OJ7MCKXDSZR2FF6HZKIG4UFROHV6GLY`](https://stellar.expert/explorer/testnet/contract/CC4RR234RNXSHADIXUBE5E3P5OJ7MCKXDSZR2FF6HZKIG4UFROHV6GLY) |
+| Subscription | [`CAEUOVWVGHNVUR2CY6VZQBDCC44XZSYQWFEGXF6Q2AYT64JSYSYDRSBK`](https://stellar.expert/explorer/testnet/contract/CAEUOVWVGHNVUR2CY6VZQBDCC44XZSYQWFEGXF6Q2AYT64JSYSYDRSBK) |
 | Token: native XLM (Stellar Asset Contract) | `CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC` |
 
-They were deployed from
-[payflow-contract@31b6a4c](https://github.com/MMM-pay/payflow-contract/tree/31b6a4c).
-The admin account and the deployment ledger are recorded in
-[`deployments/testnet.env`](https://github.com/MMM-pay/payflow-contract/blob/main/deployments/testnet.env).
+They run the wasm attached to the
+[payflow-contract v0.3.0 release](https://github.com/MMM-pay/payflow-contract/releases/tag/v0.3.0).
+The admin account, the start ledger and the wasm SHA-256 hashes are recorded in
+[`deployments/`](https://github.com/MMM-pay/payflow-contract/tree/main/deployments).
 
-**A. One `npm run demo` run** (2026-12-28, plan #5, mandate #5):
+**A. One `npm run demo` run** (2026-12-31, plan #4, mandate #4):
 
 | Step | Transaction |
 |---|---|
-| `create_plan` (merchant) | [`d080496f…3e0cb8`](https://stellar.expert/explorer/testnet/tx/d080496f07fc9c7ec8162f042ecca2b4d5077b6a5fb27f6e526e09af423e0cb8) |
-| `vault.deposit` (subscriber) | [`fc779d2f…589992`](https://stellar.expert/explorer/testnet/tx/fc779d2fd69be438f55849b5ea0879f66d453befa0bbae6df553a03d5c589992) |
-| `subscribe` (subscriber) | [`a15c5fdd…0af299`](https://stellar.expert/explorer/testnet/tx/a15c5fdd43cf1805b626e6cc80317cff99fca1244ceff2afab7d8cbffe0af299) |
-| `charge` #1 (third-party keeper) | [`f0f9d839…a63252`](https://stellar.expert/explorer/testnet/tx/f0f9d8396707df5eb4f4595c0fb224e4d8a07db6fd92e470a61edad04fa63252) |
-| `charge` #2, one period later | [`6721d2a9…802618`](https://stellar.expert/explorer/testnet/tx/6721d2a9a74687133d3f5067cef31b6038fca4e9df3ddccc0ab09b7cd2802618) |
-| `cancel` (subscriber) | [`582719d9…8bc0`](https://stellar.expert/explorer/testnet/tx/582719d9db864421ca8e50b0361182e9b134c945fae5aacc8b9639afe8018bc0) |
-| `vault.withdraw` (subscriber) | [`19af6f6e…41d3c8`](https://stellar.expert/explorer/testnet/tx/19af6f6e06c41ad6d71beebe17357a901ba22a4ccae570242349756eb641d3c8) |
+| `create_plan` (merchant) | [`ec8dcf09…6f4074`](https://stellar.expert/explorer/testnet/tx/ec8dcf09c9531646ff87d1e6e5134a0ae3da093991606b44e5293e8b106f4074) |
+| `subscribe_with_deposit` (subscriber) | [`729d0757…bd6954`](https://stellar.expert/explorer/testnet/tx/729d07578741d372519e2330a297d45a679467123d747e0113e7125410bd6954) |
+| `charge` #1 (third-party keeper, who earns the tip) | [`caca3fd5…371b62`](https://stellar.expert/explorer/testnet/tx/caca3fd56a3b5661d33afdecf756aa3b694c14843ff831d2c720ce42a0371b62) |
+| `charge` #2, one period later | [`2740792a…569a39`](https://stellar.expert/explorer/testnet/tx/2740792a8f9cae8dfd903c1ec95bfa132d19cf51097b07456e47f8b011569a39) |
+| `dispute_charge` (subscriber) | [`03603c5b…0dbbd9`](https://stellar.expert/explorer/testnet/tx/03603c5b3f2087ce4cc5e22d1e6bd01551db73757d2c59199314eccaf10dbbd9) |
+| `resolve_dispute`, refunding half (merchant) | [`98cf5e04…aa1813`](https://stellar.expert/explorer/testnet/tx/98cf5e0460dd61cb259aa61b8043c064447c6fb63315ed8916cb20ad2baa1813) |
+| `cancel` (subscriber) | [`91f34c9c…4f9225`](https://stellar.expert/explorer/testnet/tx/91f34c9cae78eb4ee79a968c6ff53b67373d6abc05cbc1b4ee8bb7bbc34f9225) |
+| `vault.withdraw` (subscriber) | [`00f3280b…d4248f`](https://stellar.expert/explorer/testnet/tx/00f3280bcab37a3baedad49775b07d316a743f53809ada20e8c535483ad4248f) |
 
-**B. The step-by-step guide in §5, done through the app** (2026-12-28).
+**B. The flows in §5, done through the app** (2026-12-31, mandate #7).
 These were signed in the browser through the app's real Wallets Kit signing
 path, with a test key in place of a wallet extension. The merchant was
-[`GDLWDX…NMRQ`](https://stellar.expert/explorer/testnet/account/GDLWDXJ5DFUI3CAUCCI2E7CSTPMUHERB4MJJIE66XOU7M5C7YY7VNMRQ)
+[`GBYT5X…L6PK`](https://stellar.expert/explorer/testnet/account/GBYT5XC44HNZDWTZ3ZNJE6RRXRXKUHRMS5NIQ6S2ZH7QDOGGDQPRL6PK)
 and the subscriber
-[`GDHCGR…YWR7X`](https://stellar.expert/explorer/testnet/account/GDHCGRBWKQY5DTLX5KC2OHVIDOINHESHQ36MX2Z4KNZNQD3RKIAYWR7X).
+[`GAFTYP…VKTD`](https://stellar.expert/explorer/testnet/account/GAFTYP3HIQKIWN645AKFYVOX3DBE72SBRDFA5FAAYQWVGIVC3LGJVKTD).
 
 | UI action | Transaction |
 |---|---|
-| Merchant → Publish plan | [`87084f0e…57cf758`](https://stellar.expert/explorer/testnet/tx/87084f0eb29f51a1fa25e9255ade5afb743e16d9d8e679b09ad5201ae57cf758) |
-| My account → Deposit | [`6b623d4b…3b93b06`](https://stellar.expert/explorer/testnet/tx/6b623d4b1bf9352da8cfe83041425fdf3881bde585e2df17b4767269f3b93b06) |
-| Subscribe → Confirm and sign | [`d7a43ce1…bf8c9784`](https://stellar.expert/explorer/testnet/tx/d7a43ce1fb7b1f25eca89fc5f741edbae2ee7d5b7948deeee3f43356bf8c9784) |
-| Merchant → Charge now | [`b9e534d0…3080c91`](https://stellar.expert/explorer/testnet/tx/b9e534d0468bddf7d453c863923d408fae2b7db7c224bdced0af4bd403080c91) |
-| My account → Pause | [`0214633f…d5ea316`](https://stellar.expert/explorer/testnet/tx/0214633fe3214ee51b9c16033155caba875348e1d7370ffe966c7591bd5ea316) |
-| My account → Resume | [`d0029e20…6d04bd99`](https://stellar.expert/explorer/testnet/tx/d0029e2034f32d3c856a0d3c441312a5be6294a00538c5a09668e0b96d04bd99) |
-| My account → Cancel | [`3a67cc22…c2686e2587`](https://stellar.expert/explorer/testnet/tx/3a67cc22795634d94a6fe7905f09658b95123b2b22ef0b725790fcc2686e2587) |
-| My account → Withdraw | [`d996d59c…cd36654dd`](https://stellar.expert/explorer/testnet/tx/d996d59c210ac24b43d7ff95136f6f17fd9b0bae2a7d9cab238f866cd36654dd) |
+| Merchant → Publish plan | [`b6281fc7…2a0890`](https://stellar.expert/explorer/testnet/tx/b6281fc7b75cc25b187272f8a10d9ffa2f1b5cb6f8bd9a991b13fbef822a0890) |
+| Merchant → Save profile | [`03127966…72917f`](https://stellar.expert/explorer/testnet/tx/03127966907d3cad9d5fba1e44a014563335f46b0dc3fb508c5534151572917f) |
+| Merchant → Edit name | [`5f9a355e…b8b2f2`](https://stellar.expert/explorer/testnet/tx/5f9a355e451eb0065c2d562a45bdb9c8e6bb9b52128096ef8b4ec913e8b8b2f2) |
+| My account → Deposit | [`cc86ecc1…92c3e6`](https://stellar.expert/explorer/testnet/tx/cc86ecc1f287ea5211cd7551c8cfe0dff200a8addc159b96966833fa5792c3e6) |
+| Subscribe → Confirm and sign | [`9dc65391…d9a261`](https://stellar.expert/explorer/testnet/tx/9dc6539123998d7d36801824a32919ed86fd0b68808d3b088641fa8debd9a261) |
+| Merchant → Charge now | [`890b25f2…88ecbb`](https://stellar.expert/explorer/testnet/tx/890b25f2c9604d213bf36c93ee0b73fcc5166858e2ee1255fec442f03b88ecbb) |
+| Merchant → Refund | [`3c7c735c…314d54`](https://stellar.expert/explorer/testnet/tx/3c7c735c2edb8c0d014348d0f60009d0b676b8585120800f116b8b89ef314d54) |
+| Merchant → Discount | [`b5c24998…4ec5a2`](https://stellar.expert/explorer/testnet/tx/b5c24998d3fbfc08e202c98596225b572a4d2a73d6e191eaff4f6ae6494ec5a2) |
+| My account → Edit cap | [`8c56f2d0…8a98a0`](https://stellar.expert/explorer/testnet/tx/8c56f2d0615870096f6286b9a444b0b4d5b1dc80fedbcf990296af46948a98a0) |
+| My account → Change plan | [`787e216b…f83ae1`](https://stellar.expert/explorer/testnet/tx/787e216bd5c85ab0f12409fe6f733c32709cb91ed4f1da3a535dd18e10f83ae1) |
+| My account → Pause | [`efc8baa3…d7fa36`](https://stellar.expert/explorer/testnet/tx/efc8baa300ce85dff5d88d193b012951cc680f0dc6c9ce380b71ec087ad7fa36) |
+| My account → Resume | [`29be5f82…e43958`](https://stellar.expert/explorer/testnet/tx/29be5f824b356fe757fc4d24b064bcedeef39a05c1466911563d5e9879e43958) |
+| My account → Pause until… | [`88222c3a…446c1f`](https://stellar.expert/explorer/testnet/tx/88222c3abc16a51a4b8c56e3a38d131057f0a52703d33ec146ee5a2e03446c1f) |
+| My account → Cancel | [`db0bd96f…421c65`](https://stellar.expert/explorer/testnet/tx/db0bd96fac8c0887f2eece59348b6bf6fddf2c82e86801129613f719cb421c65) |
+| My account → Withdraw | [`cb32ab9d…a7437a`](https://stellar.expert/explorer/testnet/tx/cb32ab9d9040eafe846832673c6deeb401ed6cdb934c7f16847b4916f9a7437a) |
 
 Every `npm run demo` run produces a fresh set like table A, so you do not
 have to trust ours.
@@ -410,33 +442,24 @@ have to trust ours.
 
 ## 7. What works, and what is not finished
 
-**Works on testnet today.** The runs in §6 exercised publish, deposit,
-subscribe, charge (by the merchant and by an unrelated keeper), pause,
-resume, cancel and withdraw. Deactivating a plan and ending a mandate from
-the merchant side call the same deployed contracts.
+**Works on testnet today, through the app.** The runs in §6 exercised each of
+these:
 
-- Plans: publish and deactivate.
+- Plans: publish (with an optional trial), rename and share.
 - The vault: deposit and withdraw.
-- Mandates: subscribe with an optional cap, permissionless `charge`, pause
-  and resume, cancel, merchant-side end.
-- The protocol fee frozen into each mandate, and paginated per-merchant and
-  per-subscriber indexes.
-- The app in contract-only mode (the hosted demo), and the backend locally.
+- Mandates: subscribe with an optional cap, permissionless `charge`, change
+  the cap, change plan with proration, pause and resume, pause until a date,
+  cancel.
+- Merchants: refunds, discounts, an on-chain profile.
 
-**Built, but not deployed.** `payflow-contract` `main` has grown well past
-the deployed version. It adds trials, discounts, plan versions and upgrades,
-refunds, mandate transfers, merchant profiles, deposits on someone else's
-behalf, timed pauses, batch charging and keeper fees, all covered by the
-contract test suite. However, the subscription contract on `main` compiles
-to about **192 KB, over Soroban's 128 KiB (131,072-byte) contract size
-limit**, so it cannot be deployed until it is split into smaller contracts.
-CI reports this as a warning.
+**Works on testnet, but only from the contracts or the demo script.** The app
+has no screens for these yet:
 
-**What that means in this app.** The controls that need those newer entry
-points fail with an error, or are not offered, against the deployed
-contracts. These are **Edit cap**, **Change plan**, **Pause until…**,
-renaming a plan, the merchant profile, depositing for someone else,
-transferring a mandate, and refunds. Everything in §5 works.
+- **Disputes** (`dispute_charge`, `resolve_dispute`). `npm run demo` runs them.
+- **Keeper tips and referral shares.** Plans published in the app set both to
+  zero. The demo sets a tip.
+- **Mandate transfers** to another wallet, and **deposits by a sponsor** the
+  subscriber has approved.
 
 **Also:**
 
@@ -457,14 +480,15 @@ transferring a mandate, and refunds. Everything in §5 works.
 | | Frontend (this repo) | Backend | Contracts |
 |---|---|---|---|
 | Stack | Next.js 16, React 19, TypeScript (strict), Stellar SDK, Stellar Wallets Kit | Node 22, TypeScript, SQLite or Postgres, Soroban RPC | Rust, soroban-sdk |
-| Tests | ~2,200 Vitest tests in 225 files | ~1,600 `node:test` tests | 1,100+ `#[test]` on `main` (63 in the deployed version) |
+| Tests | ~2,200 Vitest tests in 225 files | ~1,600 `node:test` tests | 1,100+ `#[test]`, on the same code that is deployed |
 | CI also runs | ESLint with jsx-a11y as errors, `tsc`, knip (dead exports), per-route JS budgets, Playwright visual regression, axe accessibility, Lighthouse, and an **end-to-end run against a local Stellar network** with the real contracts deployed | Typecheck, lint, coverage thresholds, tests against SQLite, Postgres and Redis, OpenAPI validation, `npm audit`, Docker build, malware scan | `fmt`, `clippy -D warnings`, tests, coverage, MSRV, reproducible-wasm check, wasm-size and resource budgets, `cargo audit`/`deny` |
 
 Design choices worth a look:
 
 - **[`src/lib/bindings.ts`](src/lib/bindings.ts)** has one typed entry per
-  contract function, with argument encoding unit-tested against the contract
-  signatures.
+  contract function. A test encodes a call to every one and compares it with
+  the interface of the deployed contracts, so a wrong argument fails in CI
+  and not in a user's wallet.
 - **[`src/lib/payflow-core.ts`](src/lib/payflow-core.ts)** turns raw
   `Error(Contract, #N)` codes into sentences a user can act on, including
   errors raised by a contract the called method itself calls.

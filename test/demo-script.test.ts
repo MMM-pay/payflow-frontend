@@ -52,9 +52,19 @@ describe("npm run demo helpers", () => {
   });
 
   it("splits a charge with the contract's floor division", () => {
-    expect(splitCharge(10_000_000n, 100)).toEqual({ merchant: 9_900_000n, fee: 100_000n });
-    expect(splitCharge(199n, 100)).toEqual({ merchant: 198n, fee: 1n });
-    expect(splitCharge(99n, 100)).toEqual({ merchant: 99n, fee: 0n });
+    expect(splitCharge(10_000_000n, 100)).toEqual({
+      merchant: 9_900_000n,
+      fee: 100_000n,
+      tip: 0n,
+    });
+    expect(splitCharge(199n, 100)).toEqual({ merchant: 198n, fee: 1n, tip: 0n });
+    expect(splitCharge(99n, 100)).toEqual({ merchant: 99n, fee: 0n, tip: 0n });
+    // The keeper's tip comes out of the merchant's share, after the fee.
+    expect(splitCharge(10_000_000n, 100, 100)).toEqual({
+      merchant: 9_801_000n,
+      fee: 100_000n,
+      tip: 99_000n,
+    });
   });
 
   it("deposits enough to cover every charge the demo mandate allows", () => {

@@ -14,11 +14,11 @@ background is in [README.md](README.md#1-judges-guide).
 
 ```bash
 npm ci
-npm run demo            # about 90 s; `npm run demo -- --fast` skips the one-period wait
+npm run demo            # about 2 min; `npm run demo -- --fast` skips the one-period wait
 ```
 
 The demo exits 0 only if every transaction succeeded, the contract refused the
-early and the post-cancel charge, and the balances match the contract's
+early, the disputed and the post-cancel charge, and the balances match the contract's
 arithmetic. Transaction hashes go to stdout and to `demo-receipt.json`.
 
 ## The app
@@ -36,9 +36,9 @@ Or use the hosted build: https://mmm-pay.github.io/payflow-frontend/
 |---|---|
 | `NEXT_PUBLIC_SOROBAN_RPC_URL` | `https://soroban-testnet.stellar.org` |
 | `NEXT_PUBLIC_NETWORK_PASSPHRASE` | `Test SDF Network ; September 2015` |
-| `NEXT_PUBLIC_PLAN_REGISTRY_ID` | `CDQ5EJTVXXX2CBMHWP3BGGUDHSK6D4I25IF5XXH3QGL2TNTBMJUOFKDB` |
-| `NEXT_PUBLIC_VAULT_ID` | `CBNQEWSYYQOKNX5KB62OFT6ID5TCVSWN4PS4AXAJK6IWUEXOLVN6DXII` |
-| `NEXT_PUBLIC_SUBSCRIPTION_ID` | `CD5YZUJU6WLFIHGAV4J2BV42GCVZE5ZGDUGSW5CBRIA47TQHSZZW3XMM` |
+| `NEXT_PUBLIC_PLAN_REGISTRY_ID` | `CAWYEDOVCMOGCATG4GQ6DLDZBDDMEU5IM56UOCU4N4VGLGJVKFH5CWEF` |
+| `NEXT_PUBLIC_VAULT_ID` | `CC4RR234RNXSHADIXUBE5E3P5OJ7MCKXDSZR2FF6HZKIG4UFROHV6GLY` |
+| `NEXT_PUBLIC_SUBSCRIPTION_ID` | `CAEUOVWVGHNVUR2CY6VZQBDCC44XZSYQWFEGXF6Q2AYT64JSYSYDRSBK` |
 | `NEXT_PUBLIC_TOKEN_ID` | `CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC` (native XLM) |
 | `NEXT_PUBLIC_API_URL` | empty: read contract state directly; set it to `http://localhost:8080` when payflow-backend is running |
 

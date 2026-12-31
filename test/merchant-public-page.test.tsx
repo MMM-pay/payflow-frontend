@@ -189,6 +189,7 @@ describe("MerchantPublicPage", () => {
       SUBSCRIBER,
       wallet.signXdr,
       1,
+      "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
       0,
     );
   });
