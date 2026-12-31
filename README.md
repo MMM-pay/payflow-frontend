@@ -392,8 +392,11 @@ All contracts are on **Stellar testnet**.
 | Subscription | [`CAEUOVWVGHNVUR2CY6VZQBDCC44XZSYQWFEGXF6Q2AYT64JSYSYDRSBK`](https://stellar.expert/explorer/testnet/contract/CAEUOVWVGHNVUR2CY6VZQBDCC44XZSYQWFEGXF6Q2AYT64JSYSYDRSBK) |
 | Token: native XLM (Stellar Asset Contract) | `CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC` |
 
-They run the wasm attached to the
+The registry and vault run the wasm attached to the
 [payflow-contract v0.3.0 release](https://github.com/MMM-pay/payflow-contract/releases/tag/v0.3.0).
+The subscription contract was upgraded in place to
+[v0.3.1](https://github.com/MMM-pay/payflow-contract/releases/tag/v0.3.1), which
+caps refunds at exactly what the merchant received (see C below).
 The admin account, the start ledger and the wasm SHA-256 hashes are recorded in
 [`deployments/`](https://github.com/MMM-pay/payflow-contract/tree/main/deployments).
 
@@ -434,6 +437,16 @@ and the subscriber
 | My account → Pause until… | [`88222c3a…446c1f`](https://stellar.expert/explorer/testnet/tx/88222c3abc16a51a4b8c56e3a38d131057f0a52703d33ec146ee5a2e03446c1f) |
 | My account → Cancel | [`db0bd96f…421c65`](https://stellar.expert/explorer/testnet/tx/db0bd96fac8c0887f2eece59348b6bf6fddf2c82e86801129613f719cb421c65) |
 | My account → Withdraw | [`cb32ab9d…a7437a`](https://stellar.expert/explorer/testnet/tx/cb32ab9d9040eafe846832673c6deeb401ed6cdb934c7f16847b4916f9a7437a) |
+
+**C. The upgrade and the refund cap** (2026-12-31, plan #11, mandate #8). After
+the refund below, the contract refused another 1,000 stroops with error `#314`
+and accepted the remaining 999.
+
+| Step | Transaction |
+|---|---|
+| `upgrade_wasm` to v0.3.1 (admin) | [`129168c6…b9dae0`](https://stellar.expert/explorer/testnet/tx/129168c6ef354270a3cc4ea4684ee1cdd7b397d4f69f2731c4f8c94e9db9dae0) |
+| `charge` by the payflow-backend keeper, which earns the tip | [`3231e066…d596ba`](https://stellar.expert/explorer/testnet/tx/3231e066bee978de7663f9d4243f9314b9f11d09615601af8f226ab0e0d596ba) |
+| `refund` of 9,800,001 of the 9,801,000 stroops received | [`6c36ff56…4fc6a7`](https://stellar.expert/explorer/testnet/tx/6c36ff56fb3e9e6cf724bef082b6cc1b18ea6a18171d4331f1f31f81d84fc6a7) |
 
 Every `npm run demo` run produces a fresh set like table A, so you do not
 have to trust ours.
